@@ -164,6 +164,9 @@ const LEXICON = {
   ],
   // rows that are not spending even when they are debits or credits
   payment: [
+    /\bbppy\b/i,
+    /\bcc\s*payment\b/i,
+    /\bcredit\s*card\s*payment/i,
     /payment\s*(received|recd|rcvd)/i,
     /payment\s*[-–]\s*thank/i,
     /thank\s*you\s*payment/i,
@@ -204,7 +207,7 @@ const LEXICON = {
   },
   // statement summary labels
   summary: {
-    previousBalance: /^(previous|opening)\s*balance/i,
+    previousBalance: /^(previous\s*statement\s*dues|(previous|opening)\s*balance)/i,
     paymentsCredits: /^payments?\b/i,
     purchases: /^(total\s+)?purchases?\b/i,
     fees: /^(fees?,?\s*(taxes|&|and)|finance\s*charges|interest\s*charges)/i,
@@ -272,7 +275,7 @@ const DATE_START = new RegExp(
       `\\d{1,2}[\\s\\-\\/.]*${MON}\\.?(?:[\\s\\-\\/.,]*\\d{2,4})?`,
       `${MON}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s*\\d{2,4}`,
     ].join('|') +
-    ')(?=$|\\s)',
+    ')(?=$|[\\s|,;])',
   'i'
 );
 const MONTH_IDX = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -325,7 +328,13 @@ function cellDate(c: Cell): { raw: string; rest: string } | null {
   const m = c.text.match(DATE_START);
   if (m) {
     const raw = m[0].trim();
-    if (parseDateParts(raw)) return { raw, rest: c.text.slice(m[0].length).trim() };
+    if (parseDateParts(raw)) {
+      const rest = c.text
+        .slice(m[0].length)
+        .replace(/^[\s|,;]*(?:\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp][Mm])?)?[\s|]*/, '')
+        .trim();
+      return { raw, rest };
+    }
   }
   if (/^\d{1,2}[\/\-]\d{1,2}$/.test(c.text) && parseDateParts(c.text)) return { raw: c.text, rest: '' };
   return null;
@@ -336,7 +345,7 @@ function cellDate(c: Cell): { raw: string; rest: string } | null {
 /* ------------------------------------------------------------------ */
 
 const MONEY_RE =
-  /^(?:[-+]\s*)?(?:(?:₹|`|Rs\.?|INR|USD|\$)\s*)?(?:[-+]\s*)?(\()?(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?\)?\s*(?:(CR|DR|C|D)\.?)?$/i;
+  /^(?:[-+]\s*)?(?:(?:₹|`|Rs\.?|INR|USD|\$|C(?=\s?\d))\s*)?(?:[-+]\s*)?(\()?(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?\)?\s*(?:(CR|DR|C|D)\.?)?$/i;
 const IND_ONLY_RE = /^(CR|DR|C|D)\.?$/i;
 
 interface Money {
@@ -345,6 +354,7 @@ interface Money {
   ind?: 'CR' | 'DR';
   neg: boolean;
   hasCurrency: boolean;
+  plus?: boolean;
 }
 
 function parseMoneyCell(text: string): Money | null {
@@ -358,7 +368,7 @@ function parseMoneyCell(text: string): Money | null {
   if (!isFinite(value)) return null;
   const ind = m[4] ? (/^c/i.test(m[4]) ? 'CR' : 'DR') : undefined;
   const neg = /^[-]/.test(t) || !!m[1] || /^(?:[₹`]|Rs\.?|INR)?\s*-/.test(t);
-  return { value: Math.round(value * 100) / 100, decimals, ind, neg, hasCurrency: /^(?:₹|`|Rs|INR|USD|\$)/i.test(t) };
+  return { value: Math.round(value * 100) / 100, decimals, ind, neg, hasCurrency: /^(?:[-+]\s*)?(?:₹|`|Rs|INR|USD|\$|C(?=\s?\d))/i.test(t), plus: /^\+/.test(t) };
 }
 
 /** Kept for backwards compatibility with the previous module API. */
@@ -486,7 +496,22 @@ interface Candidate {
   cells: RCell[]; // cells after the date cell
 }
 
-function toRCells(cells: Cell[]): RCell[] {
+/** Merge a lone sign / currency glyph cell ("+", "₹", "C", "+ C") into the money cell that follows it. */
+function mergeAmountPrefixes(cells: Cell[]): Cell[] {
+  const out: Cell[] = [];
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i];
+    const next = cells[i + 1];
+    if (next && /^(?:[-+]\s*)?(?:₹|`|Rs\.?|INR|C)?$/i.test(c.text) && c.text.trim() && parseMoneyCell(c.text + ' ' + next.text)) {
+      out.push({ text: c.text.trim() + ' ' + next.text, x0: c.x0, x1: next.x1 });
+      i++;
+    } else out.push(c);
+  }
+  return out;
+}
+
+function toRCells(rawCells: Cell[]): RCell[] {
+  const cells = mergeAmountPrefixes(rawCells);
   const out: RCell[] = [];
   for (const c of cells) {
     if (IND_ONLY_RE.test(c.text) && out.length && out[out.length - 1].money) {
@@ -740,6 +765,9 @@ function buildTable(rows: Candidate[], pages: Line[][], indicatorDoc: boolean): 
     conf: number;
   }
   const pre: Pre[] = [];
+  // some banks print credits as "+ ₹ 1,000.00" and debits with no sign
+  const plusRows = rows.filter((r) => r.cells.some((c) => c.money?.plus)).length;
+  const plusMeansCredit = plusRows > 0 && plusRows < rows.length;
   rows.forEach((cand, ri) => {
     let amountIdx = -1;
     let forcedType: 'DR' | 'CR' | undefined;
@@ -794,7 +822,7 @@ function buildTable(rows: Candidate[], pages: Line[][], indicatorDoc: boolean): 
     } else if (ind) {
       type = ind;
       typeSource = 'indicator';
-    } else if (money.neg) {
+    } else if (money.neg || (plusMeansCredit && money.plus)) {
       type = 'CR';
       typeSource = 'sign';
     } else {
@@ -808,7 +836,9 @@ function buildTable(rows: Candidate[], pages: Line[][], indicatorDoc: boolean): 
       }
     }
 
-    const descCells = cand.cells.slice(0, amountIdx).filter((c) => c.textual);
+    let descCells = cand.cells.slice(0, amountIdx).filter((c) => c.textual);
+    // an "EMI" badge printed before the merchant name is not part of the description
+    if (descCells.length > 1 && /^emi$/i.test(descCells[0].text)) descCells = descCells.slice(1);
     pre.push({ cand, amountIdx, amount: money.value, type, typeSource, descCells, conf });
   });
 
