@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    font-family: 'Inter', sans-serif;
+  }
+
+  *, ::before, ::after {
+    font-family: 'Inter', sans-serif !important;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: 'Inter', sans-serif !important;
+    line-height: 1.55;
+    font-weight: 400;
+    color: #0f172a;
+    background-color: #f8fafc;
+  }
+
+  /* Refined, subtle tracking for headings */
+  h1, h2, h3, h4, h5, h6 {
+    letter-spacing: -0.015em;
+  }
+
+  /* Strictly prohibit monospace fonts anywhere in the application */
+  code, pre, kbd, samp, .font-mono {
+    font-family: 'Inter', sans-serif !important;
+  }
+}
+
+/* Custom scrollbars for clean dashboard tables */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
