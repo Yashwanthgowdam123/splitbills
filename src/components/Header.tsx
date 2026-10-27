@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Database, Plus, Upload, CheckCircle2, RefreshCw, Check, Lock, Unlock } from 'lucide-react';
+import { Database, Plus, Upload, CheckCircle2, RefreshCw, Check, Lock, Unlock, FolderDown, ExternalLink, HelpCircle } from 'lucide-react';
 import { ActiveTab } from '../types';
+import { SAMPLE_BILLS_DRIVE_URL } from './InstructionsModal';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -9,6 +10,7 @@ interface HeaderProps {
   onToggleLock: () => void;
   onQuickAction?: () => void;
   onSyncDatabase?: () => Promise<void>;
+  onOpenInstructions?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -18,6 +20,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleLock,
   onQuickAction,
   onSyncDatabase,
+  onOpenInstructions,
 }) => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [justSynced, setJustSynced] = useState(false);
@@ -95,8 +98,33 @@ export const Header: React.FC<HeaderProps> = ({
         <h1 className="text-[15px] font-semibold text-slate-900 tracking-tight">{details.title}</h1>
       </div>
 
-      {/* Right: Lock status, Storage connection status & Action button */}
+      {/* Right: Practice Drive link, Lock status, Storage connection status & Action button */}
       <div className="flex items-center gap-3">
+        {/* Practice Bills Google Drive Link */}
+        <a
+          href={SAMPLE_BILLS_DRIVE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-amber-50/80 text-amber-900 border border-amber-200/80 hover:bg-amber-100 transition-colors shrink-0 shadow-2xs"
+          title="Download sample fake credit card bills from Google Drive for practice"
+        >
+          <FolderDown className="w-3.5 h-3.5 text-amber-700" />
+          <span>Practice Bills</span>
+          <ExternalLink className="w-3 h-3 text-amber-600" />
+        </a>
+
+        {/* Help & Project Info Button */}
+        {onOpenInstructions && (
+          <button
+            onClick={onOpenInstructions}
+            className="flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-slate-600 hover:text-slate-900 bg-slate-100/80 hover:bg-slate-200/70 rounded-lg transition-colors border border-slate-200/70 shrink-0"
+            title="Open Project Overview & Practice Instructions"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-slate-500" />
+            <span>Guide</span>
+          </button>
+        )}
+
         {/* Admin Lock Status Pill */}
         <button
           onClick={onToggleLock}
