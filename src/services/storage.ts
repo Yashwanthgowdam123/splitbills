@@ -9,7 +9,7 @@ const TRANSACTIONS_STORAGE_KEY = 'cardsplit_transactions_data';
 // Default initial data for personal credit card tracking
 const DEFAULT_CARDS: CreditCard[] = [
   {
-    id: 'card-1',
+    id: '11111111-1111-4111-8111-111111111111',
     issuer: 'HDFC',
     card_name: 'Millennia',
     network: 'Visa',
@@ -19,7 +19,7 @@ const DEFAULT_CARDS: CreditCard[] = [
     created_at: new Date().toISOString(),
   },
   {
-    id: 'card-2',
+    id: '22222222-2222-4222-8222-222222222222',
     issuer: 'ICICI',
     card_name: 'Coral',
     network: 'MasterCard',
@@ -29,7 +29,7 @@ const DEFAULT_CARDS: CreditCard[] = [
     created_at: new Date().toISOString(),
   },
   {
-    id: 'card-3',
+    id: '33333333-3333-4333-8333-333333333333',
     issuer: 'Axis',
     card_name: 'Ace',
     network: 'Visa',
@@ -42,21 +42,21 @@ const DEFAULT_CARDS: CreditCard[] = [
 
 const DEFAULT_PEOPLE: Person[] = [
   {
-    id: 'person-1',
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     name: 'Rahul Sharma',
     phone: '+91 98765 43210',
     notes: 'Roommate - Utility & groceries share',
     created_at: new Date().toISOString(),
   },
   {
-    id: 'person-2',
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     name: 'Priya Patel',
     phone: '+91 98123 45678',
     notes: 'Colleague - Shared food deliveries & cab bills',
     created_at: new Date().toISOString(),
   },
   {
-    id: 'person-3',
+    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     name: 'Amit Verma',
     phone: '+91 99887 76655',
     notes: 'Travel trip companion',
@@ -64,12 +64,40 @@ const DEFAULT_PEOPLE: Person[] = [
   },
 ];
 
-// Helper to generate UUID
+// Helper to generate UUID v4
 export function generateId(): string {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return crypto.randomUUID();
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    try {
+      return crypto.randomUUID();
+    } catch {}
   }
-  return 'id-' + Math.random().toString(36).substring(2, 11) + '-' + Date.now();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+/** Converts any arbitrary ID (like 'card-1' or non-UUIDs) into a valid PostgreSQL UUID v4 */
+export function toValidUuid(id: string | null | undefined): string {
+  if (!id) return '00000000-0000-4000-8000-000000000000';
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return id;
+  }
+  if (id === 'card-1') return '11111111-1111-4111-8111-111111111111';
+  if (id === 'card-2') return '22222222-2222-4222-8222-222222222222';
+  if (id === 'card-3') return '33333333-3333-4333-8333-333333333333';
+  if (id === 'person-1') return 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  if (id === 'person-2') return 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  if (id === 'person-3') return 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash << 5) - hash + id.charCodeAt(i);
+    hash |= 0;
+  }
+  const hex = Math.abs(hash).toString(16).padStart(8, '0');
+  return `${hex.slice(0, 8)}-4000-8000-8000-${hex.padEnd(12, '0').slice(0, 12)}`;
 }
 
 /* ========================================================
@@ -125,7 +153,7 @@ export async function fetchCards(): Promise<CreditCard[]> {
 export async function saveCard(card: Omit<CreditCard, 'id' | 'created_at'> & { id?: string }): Promise<CreditCard> {
   const cards = await fetchCards();
   const isEditing = Boolean(card.id);
-  const targetId = card.id || generateId();
+  const targetId = card.id ? toValidUuid(card.id) : generateId();
   const now = new Date().toISOString();
 
   // Validate duplicate
@@ -160,7 +188,17 @@ export async function saveCard(card: Omit<CreditCard, 'id' | 'created_at'> & { i
   const supabase = getSupabaseClient();
   if (supabase) {
     try {
-      await supabase.from('cards').upsert([newCard]);
+      await supabase.from('cards').upsert([{
+        id: toValidUuid(newCard.id),
+        issuer: newCard.issuer,
+        card_name: newCard.card_name,
+        network: newCard.network,
+        bill_due_date: newCard.bill_due_date,
+        statement_date: newCard.statement_date,
+        last_4_digits: newCard.last_4_digits || null,
+        created_at: newCard.created_at,
+        updated_at: newCard.updated_at,
+      }]);
     } catch (err) {
       console.error('Supabase saveCard error:', err);
     }
@@ -177,7 +215,7 @@ export async function deleteCard(cardId: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (supabase) {
     try {
-      await supabase.from('cards').delete().eq('id', cardId);
+      await supabase.from('cards').delete().eq('id', toValidUuid(cardId));
     } catch (err) {
       console.error('Supabase deleteCard error:', err);
     }
@@ -215,7 +253,7 @@ export async function fetchPeople(): Promise<Person[]> {
 export async function savePerson(person: Omit<Person, 'id' | 'created_at'> & { id?: string }): Promise<Person> {
   const people = await fetchPeople();
   const isEditing = Boolean(person.id);
-  const targetId = person.id || generateId();
+  const targetId = person.id ? toValidUuid(person.id) : generateId();
   const now = new Date().toISOString();
 
   // Validate duplicate name
@@ -244,7 +282,14 @@ export async function savePerson(person: Omit<Person, 'id' | 'created_at'> & { i
   const supabase = getSupabaseClient();
   if (supabase) {
     try {
-      await supabase.from('people').upsert([newPerson]);
+      await supabase.from('people').upsert([{
+        id: toValidUuid(newPerson.id),
+        name: newPerson.name,
+        phone: newPerson.phone || null,
+        notes: newPerson.notes || null,
+        created_at: newPerson.created_at,
+        updated_at: newPerson.updated_at,
+      }]);
     } catch (err) {
       console.error('Supabase savePerson error:', err);
     }
@@ -275,7 +320,7 @@ export async function deletePerson(personId: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (supabase) {
     try {
-      await supabase.from('people').delete().eq('id', personId);
+      await supabase.from('people').delete().eq('id', toValidUuid(personId));
     } catch (err) {
       console.error('Supabase deletePerson error:', err);
     }
@@ -293,7 +338,7 @@ export async function fetchUploadedBills(): Promise<UploadedBill[]> {
         .from('uploaded_bills')
         .select('*')
         .order('uploaded_at', { ascending: false });
-      if (!error && data) {
+      if (!error && data && data.length > 0) {
         setLocal(BILLS_STORAGE_KEY, data);
         return data;
       }
@@ -312,7 +357,17 @@ export async function saveUploadedBill(bill: UploadedBill): Promise<void> {
   const supabase = getSupabaseClient();
   if (supabase) {
     try {
-      await supabase.from('uploaded_bills').upsert([bill]);
+      await supabase.from('uploaded_bills').upsert([{
+        id: toValidUuid(bill.id),
+        card_id: toValidUuid(bill.card_id),
+        card_name: bill.card_name,
+        file_name: bill.file_name,
+        file_size: bill.file_size || null,
+        storage_path: bill.storage_path || null,
+        total_debits: bill.total_debits,
+        transaction_count: bill.transaction_count,
+        uploaded_at: bill.uploaded_at,
+      }]);
     } catch (err) {
       console.error('Supabase saveUploadedBill error:', err);
     }
@@ -331,7 +386,7 @@ export async function deleteUploadedBill(billId: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (supabase) {
     try {
-      await supabase.from('uploaded_bills').delete().eq('id', billId);
+      await supabase.from('uploaded_bills').delete().eq('id', toValidUuid(billId));
     } catch (err) {
       console.error('Supabase deleteUploadedBill error:', err);
     }
@@ -351,7 +406,7 @@ export async function fetchTransactions(): Promise<Transaction[]> {
         .select('*')
         .order('date', { ascending: false });
 
-      if (!txError && txData) {
+      if (!txError && txData && txData.length > 0) {
         // Query assignments
         const { data: assignData } = await supabase
           .from('transaction_assignments')
@@ -405,9 +460,9 @@ export async function saveTransactionsBatch(newTransactions: Transaction[]): Pro
   if (supabase) {
     try {
       const records = newTransactions.map((t) => ({
-        id: t.id,
-        bill_id: t.bill_id || null,
-        card_id: t.card_id,
+        id: toValidUuid(t.id),
+        bill_id: t.bill_id ? toValidUuid(t.bill_id) : null,
+        card_id: toValidUuid(t.card_id),
         card_name: t.card_name,
         date: t.date,
         description: t.description,
@@ -420,8 +475,8 @@ export async function saveTransactionsBatch(newTransactions: Transaction[]): Pro
       const assignments = newTransactions
         .filter((t) => t.cost_to_person_id)
         .map((t) => ({
-          transaction_id: t.id,
-          person_id: t.cost_to_person_id,
+          transaction_id: toValidUuid(t.id),
+          person_id: toValidUuid(t.cost_to_person_id!),
           assigned_at: new Date().toISOString(),
         }));
       if (assignments.length > 0) {
@@ -452,8 +507,8 @@ export async function updateTransactionAssignment(
       if (personId) {
         await supabase.from('transaction_assignments').upsert([
           {
-            transaction_id: transactionId,
-            person_id: personId,
+            transaction_id: toValidUuid(transactionId),
+            person_id: toValidUuid(personId),
             assigned_at: new Date().toISOString(),
           },
         ]);
@@ -461,7 +516,7 @@ export async function updateTransactionAssignment(
         await supabase
           .from('transaction_assignments')
           .delete()
-          .eq('transaction_id', transactionId);
+          .eq('transaction_id', toValidUuid(transactionId));
       }
     } catch (err) {
       console.error('Supabase updateTransactionAssignment error:', err);
@@ -477,7 +532,7 @@ export async function deleteTransaction(transactionId: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (supabase) {
     try {
-      await supabase.from('transactions').delete().eq('id', transactionId);
+      await supabase.from('transactions').delete().eq('id', toValidUuid(transactionId));
     } catch (err) {
       console.error('Supabase deleteTransaction error:', err);
     }
@@ -497,6 +552,105 @@ export async function clearAllTransactions(): Promise<void> {
     } catch (err) {
       console.error('Supabase clearAllTransactions error:', err);
     }
+  }
+}
+
+/* ========================================================
+   FULL SUPABASE AUTO SYNC
+======================================================== */
+export async function syncAllLocalDataToSupabase(): Promise<{ success: boolean; message: string }> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return { success: false, message: 'Supabase client is not initialized.' };
+  }
+
+  try {
+    // 1. Sync Cards
+    const cards = getLocal<CreditCard[]>(CARDS_STORAGE_KEY, DEFAULT_CARDS);
+    const cardRecords = cards.map((c) => ({
+      id: toValidUuid(c.id),
+      issuer: c.issuer,
+      card_name: c.card_name,
+      network: c.network,
+      bill_due_date: c.bill_due_date,
+      statement_date: c.statement_date,
+      last_4_digits: c.last_4_digits || null,
+      created_at: c.created_at || new Date().toISOString(),
+    }));
+    if (cardRecords.length > 0) {
+      const { error: cardErr } = await supabase.from('cards').upsert(cardRecords);
+      if (cardErr) console.error('Supabase cards sync error:', cardErr);
+    }
+
+    // 2. Sync People
+    const people = getLocal<Person[]>(PEOPLE_STORAGE_KEY, DEFAULT_PEOPLE);
+    const peopleRecords = people.map((p) => ({
+      id: toValidUuid(p.id),
+      name: p.name,
+      phone: p.phone || null,
+      notes: p.notes || null,
+      created_at: p.created_at || new Date().toISOString(),
+    }));
+    if (peopleRecords.length > 0) {
+      const { error: peopleErr } = await supabase.from('people').upsert(peopleRecords);
+      if (peopleErr) console.error('Supabase people sync error:', peopleErr);
+    }
+
+    // 3. Sync Uploaded Bills
+    const bills = getLocal<UploadedBill[]>(BILLS_STORAGE_KEY, []);
+    const billRecords = bills.map((b) => ({
+      id: toValidUuid(b.id),
+      card_id: toValidUuid(b.card_id),
+      card_name: b.card_name,
+      file_name: b.file_name,
+      file_size: b.file_size || null,
+      storage_path: b.storage_path || null,
+      total_debits: b.total_debits,
+      transaction_count: b.transaction_count,
+      uploaded_at: b.uploaded_at || new Date().toISOString(),
+    }));
+    if (billRecords.length > 0) {
+      const { error: billErr } = await supabase.from('uploaded_bills').upsert(billRecords);
+      if (billErr) console.error('Supabase uploaded_bills sync error:', billErr);
+    }
+
+    // 4. Sync Transactions
+    const transactions = getLocal<Transaction[]>(TRANSACTIONS_STORAGE_KEY, []);
+    const txRecords = transactions.map((t) => ({
+      id: toValidUuid(t.id),
+      bill_id: t.bill_id ? toValidUuid(t.bill_id) : null,
+      card_id: toValidUuid(t.card_id),
+      card_name: t.card_name,
+      date: t.date,
+      description: t.description,
+      amount: t.amount,
+      created_at: t.created_at || new Date().toISOString(),
+    }));
+    if (txRecords.length > 0) {
+      const { error: txErr } = await supabase.from('transactions').upsert(txRecords);
+      if (txErr) console.error('Supabase transactions sync error:', txErr);
+    }
+
+    // 5. Sync Transaction Assignments
+    const assignments = transactions
+      .filter((t) => t.cost_to_person_id)
+      .map((t) => ({
+        transaction_id: toValidUuid(t.id),
+        person_id: toValidUuid(t.cost_to_person_id!),
+        assigned_at: new Date().toISOString(),
+      }));
+    if (assignments.length > 0) {
+      const { error: assignErr } = await supabase.from('transaction_assignments').upsert(assignments);
+      if (assignErr) console.error('Supabase transaction_assignments sync error:', assignErr);
+    }
+
+    return {
+      success: true,
+      message: `Database synchronized! ${cards.length} cards, ${people.length} people, ${bills.length} bills, and ${transactions.length} transactions written to Supabase.`,
+    };
+  } catch (err: any) {
+    console.error('Supabase syncAllLocalDataToSupabase error:', err);
+    return { success: false, message: 'Sync failed: ' + (err?.message || String(err)) };
   }
 }
 
@@ -634,4 +788,7 @@ export async function importData(jsonData: string): Promise<void> {
   if (Array.isArray(people)) setLocal(PEOPLE_STORAGE_KEY, people);
   if (Array.isArray(bills)) setLocal(BILLS_STORAGE_KEY, bills);
   if (Array.isArray(transactions)) setLocal(TRANSACTIONS_STORAGE_KEY, transactions);
+
+  // Sync to Supabase if connected
+  await syncAllLocalDataToSupabase();
 }

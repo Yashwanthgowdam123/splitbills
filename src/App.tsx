@@ -22,6 +22,7 @@ import {
   clearAllTransactions,
   fetchUploadedBills,
   saveUploadedBill,
+  syncAllLocalDataToSupabase,
 } from './services/storage';
 import { getSupabaseClient, testSupabaseConnection, getSavedSupabaseConfig } from './services/supabase';
 
@@ -38,6 +39,21 @@ export default function App() {
   const loadAllData = useCallback(async () => {
     try {
       setIsLoading(true);
+      // Check supabase status and sync local data if connected
+      const config = getSavedSupabaseConfig();
+      if (config.url && config.anonKey) {
+        const client = getSupabaseClient();
+        if (client) {
+          const test = await testSupabaseConnection(config.url, config.anonKey);
+          setIsSupabaseConnected(test.success);
+          if (test.success) {
+            await syncAllLocalDataToSupabase();
+          }
+        }
+      } else {
+        setIsSupabaseConnected(false);
+      }
+
       const [cardsData, peopleData, txsData, billsData] = await Promise.all([
         fetchCards(),
         fetchPeople(),
@@ -48,18 +64,6 @@ export default function App() {
       setPeople(peopleData);
       setTransactions(txsData);
       setUploadedBills(billsData);
-
-      // Check supabase status
-      const config = getSavedSupabaseConfig();
-      if (config.url && config.anonKey) {
-        const client = getSupabaseClient();
-        if (client) {
-          const test = await testSupabaseConnection(config.url, config.anonKey);
-          setIsSupabaseConnected(test.success);
-        }
-      } else {
-        setIsSupabaseConnected(false);
-      }
     } catch (err) {
       console.error('Failed to load application data:', err);
     } finally {

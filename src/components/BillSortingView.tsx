@@ -1,28 +1,32 @@
 import React, { useState, useMemo } from 'react';
 import {
   FileUp,
-  Filter,
   ArrowUpDown,
   Trash2,
   CheckCircle2,
   AlertCircle,
-  FileText,
   Search,
   Plus,
   X,
   CreditCard as CardIcon,
-  Save,
   Check,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ChevronDown,
+  ChevronUp,
+  AlertTriangle,
+  Lock,
+  Info,
+  ShieldCheck,
 } from 'lucide-react';
 import { CreditCard, Person, Transaction, UploadedBill } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
 import {
-  extractTextFromPdf,
+  analyzePdfStatement,
   parseDebitTransactions,
-  parsePdfStatement,
   convertToTransactions,
   ExtractedDebitItem,
+  StatementAnalysis,
+  PdfPasswordError,
 } from '../services/pdfParser';
 import { generateId } from '../services/storage';
 
@@ -59,12 +63,20 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   const [processingCardId, setProcessingCardId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<{ cardId: string; message: string } | null>(null);
 
+  // Per-card PDF password prompt state
+  const [cardPasswords, setCardPasswords] = useState<Record<string, string>>({});
+  const [passwordErrors, setPasswordErrors] = useState<Record<string, 'PASSWORD_REQUIRED' | 'PASSWORD_INCORRECT'>>({});
+
   // Review modal state when PDF is parsed
   const [reviewModalData, setReviewModalData] = useState<{
     card: CreditCard;
     file: File;
+    analysis: StatementAnalysis;
     items: ExtractedDebitItem[];
   } | null>(null);
+
+  // Diagnostics panel toggle in review modal
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
 
   // Manual Paste Text tab inside review modal
   const [pasteMode, setPasteMode] = useState(false);
@@ -102,10 +114,15 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
     }
 
     setUploadError(null);
+    setPasswordErrors((prev) => {
+      const copy = { ...prev };
+      delete copy[cardId];
+      return copy;
+    });
     setSelectedFiles((prev) => ({ ...prev, [cardId]: file }));
   };
 
-  const handleSortClick = async (card: CreditCard) => {
+  const handleSortClick = async (card: CreditCard, passwordOverride?: string) => {
     const file = selectedFiles[card.id];
     if (!file) {
       setUploadError({ cardId: card.id, message: 'Please select a PDF statement file first.' });
@@ -114,45 +131,52 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
     setProcessingCardId(card.id);
     setUploadError(null);
+    setPasswordErrors((prev) => {
+      const copy = { ...prev };
+      delete copy[card.id];
+      return copy;
+    });
 
     try {
-      // Use coordinate-aware structured table parser
-      let extractedItems = await parsePdfStatement(
+      const password = passwordOverride !== undefined ? passwordOverride : cardPasswords[card.id];
+      const analysis = await analyzePdfStatement(
         file,
-        card.id,
         card.issuer,
-        `${card.issuer} ${card.card_name}`
+        `${card.issuer} ${card.card_name}`,
+        { password }
       );
 
-      // Fallback if needed
-      if (extractedItems.length === 0) {
-        const lines = await extractTextFromPdf(file);
-        if (lines.length > 0) {
-          extractedItems = parseDebitTransactions(
-            lines,
-            card.id,
-            `${card.issuer} ${card.card_name}`,
-            card.issuer
-          );
-        }
-      }
-
-      if (extractedItems.length === 0) {
-        throw new Error(
-          'No debit transactions could be recognized in the statement. Please verify this is a credit card statement or paste text directly.'
-        );
+      if (analysis.items.length === 0) {
+        setUploadError({
+          cardId: card.id,
+          message: 'No transactions could be recognized in this statement. Please verify it is a credit card statement PDF.',
+        });
+        return;
       }
 
       setReviewModalData({
         card,
         file,
-        items: extractedItems,
+        analysis,
+        items: analysis.items,
       });
     } catch (err: any) {
-      setUploadError({
-        cardId: card.id,
-        message: err.message || 'Failed to parse PDF statement.',
-      });
+      if (err instanceof PdfPasswordError || err?.name === 'PdfPasswordError') {
+        setPasswordErrors((prev) => ({
+          ...prev,
+          [card.id]: err.code || 'PASSWORD_REQUIRED',
+        }));
+      } else if (err?.code === 'SCANNED_PDF') {
+        setUploadError({
+          cardId: card.id,
+          message: err.message,
+        });
+      } else {
+        setUploadError({
+          cardId: card.id,
+          message: err.message || 'Failed to parse PDF statement.',
+        });
+      }
     } finally {
       setProcessingCardId(null);
     }
@@ -160,47 +184,57 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
   const handleCommitExtracted = async () => {
     if (!reviewModalData) return;
-    const { card, file, items } = reviewModalData;
-    const selected = items.filter((i) => i.selected);
+    try {
+      const { card, file, items } = reviewModalData;
+      const selected = items.filter((i) => i.selected);
 
-    if (selected.length === 0) {
-      alert('Please select at least one transaction to import.');
-      return;
+      if (selected.length === 0) {
+        alert('Please select at least one transaction to import.');
+        return;
+      }
+
+      const billId = generateId();
+      const newTransactions = convertToTransactions(
+        items,
+        card.id,
+        `${card.issuer} ${card.card_name}`,
+        billId
+      );
+
+      if (newTransactions.length === 0) {
+        alert('Please select at least one transaction to import.');
+        return;
+      }
+
+      const totalDebits = newTransactions.reduce((acc, t) => acc + t.amount, 0);
+
+      const billRecord: UploadedBill = {
+        id: billId,
+        card_id: card.id,
+        card_name: `${card.issuer} ${card.card_name}`,
+        file_name: file.name,
+        file_size: file.size,
+        uploaded_at: new Date().toISOString(),
+        total_debits: totalDebits,
+        transaction_count: newTransactions.length,
+      };
+
+      await onSaveBillRecord(billRecord);
+      await onBatchAddTransactions(newTransactions);
+
+      // Clear file selection
+      setSelectedFiles((prev) => {
+        const updated = { ...prev };
+        delete updated[card.id];
+        return updated;
+      });
+
+      setReviewModalData(null);
+      triggerSaveToast(`${newTransactions.length} debit transactions added to combined table!`);
+    } catch (err: any) {
+      console.error('Error committing transactions:', err);
+      alert('Failed to import transactions: ' + (err?.message || String(err)));
     }
-
-    const billId = generateId();
-    const newTransactions = convertToTransactions(
-      selected,
-      card.id,
-      `${card.issuer} ${card.card_name}`,
-      billId
-    );
-
-    const totalDebits = newTransactions.reduce((acc, t) => acc + t.amount, 0);
-
-    const billRecord: UploadedBill = {
-      id: billId,
-      card_id: card.id,
-      card_name: `${card.issuer} ${card.card_name}`,
-      file_name: file.name,
-      file_size: file.size,
-      uploaded_at: new Date().toISOString(),
-      total_debits: totalDebits,
-      transaction_count: newTransactions.length,
-    };
-
-    await onSaveBillRecord(billRecord);
-    await onBatchAddTransactions(newTransactions);
-
-    // Clear file selection
-    setSelectedFiles((prev) => {
-      const updated = { ...prev };
-      delete updated[card.id];
-      return updated;
-    });
-
-    setReviewModalData(null);
-    triggerSaveToast(`${newTransactions.length} debit transactions added to combined table!`);
   };
 
   const handleParsePastedText = () => {
@@ -220,9 +254,25 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       return;
     }
 
+    const analysis: StatementAnalysis = {
+      items: extracted,
+      metadata: { bankName: activeCard.issuer },
+      detectedBank: activeCard.issuer,
+      issuerMismatch: false,
+      summary: {},
+      reconciliation: {
+        parsedTotal: extracted.filter((i) => i.type === 'DR').reduce((a, b) => a + b.amount, 0),
+        matched: false,
+        notes: ['Pasted text mode'],
+      },
+      parseConfidence: 0.8,
+      diagnostics: { pages: 1, textItems: lines.length, tables: [], skipped: {}, notes: [] },
+    };
+
     setReviewModalData({
       card: activeCard,
       file: new File([pastedText], 'pasted-statement.pdf', { type: 'application/pdf' }),
+      analysis,
       items: extracted,
     });
     setPasteMode(false);
@@ -281,12 +331,10 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   const processedTransactions = useMemo(() => {
     let result = [...transactions];
 
-    // Card filter
     if (filterCard !== 'all') {
       result = result.filter((t) => t.card_id === filterCard);
     }
 
-    // Person filter
     if (filterPerson !== 'all') {
       if (filterPerson === 'unassigned') {
         result = result.filter((t) => !t.cost_to_person_id);
@@ -295,7 +343,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       }
     }
 
-    // Date search
     if (filterDateSearch.trim()) {
       const q = filterDateSearch.trim().toLowerCase();
       result = result.filter(
@@ -305,7 +352,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       );
     }
 
-    // Sorting
     result.sort((a, b) => {
       let cmp = 0;
       if (sortField === 'date') {
@@ -356,11 +402,9 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            {/* Section titles: 20px, Semibold */}
             <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">
               Upload Credit Card Statements
             </h2>
-            {/* Small helper text: 12px, Regular */}
             <p className="text-[12px] font-normal text-slate-500 mt-1">
               Select monthly PDF statements for each card. Only debit / DR transactions will be extracted.
             </p>
@@ -389,58 +433,95 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               const file = selectedFiles[card.id];
               const isProcessing = processingCardId === card.id;
               const cardError = uploadError?.cardId === card.id ? uploadError.message : null;
+              const pwdError = passwordErrors[card.id];
 
               return (
                 <div
                   key={card.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/40 transition-colors"
+                  className="p-4 flex flex-col gap-3 hover:bg-slate-50/40 transition-colors"
                 >
-                  {/* Card Title & Info */}
-                  <div className="flex items-center gap-3 min-w-[200px]">
-                    <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center font-semibold text-[13px] text-slate-700">
-                      {card.issuer.substring(0, 2)}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    {/* Card Title & Info */}
+                    <div className="flex items-center gap-3 min-w-[200px]">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center font-semibold text-[13px] text-slate-700">
+                        {card.issuer.substring(0, 2)}
+                      </div>
+                      <div>
+                        <div className="text-[14px] font-semibold text-slate-900">
+                          {card.issuer} {card.card_name}
+                        </div>
+                        <div className="text-[12px] font-normal text-slate-500 mt-0.5">
+                          Due: {card.bill_due_date} {card.last_4_digits ? `· •••• ${card.last_4_digits}` : ''}
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <div className="text-[14px] font-semibold text-slate-900">
-                        {card.issuer} {card.card_name}
-                      </div>
-                      <div className="text-[12px] font-normal text-slate-500 mt-0.5">
-                        Due: {card.bill_due_date} {card.last_4_digits ? `· •••• ${card.last_4_digits}` : ''}
-                      </div>
+
+                    {/* PDF Upload Controls */}
+                    <div className="flex flex-1 sm:justify-end items-center gap-3">
+                      <label className="flex items-center gap-2 px-3.5 py-2 border border-slate-200 hover:border-slate-300 rounded-lg text-[13px] font-medium text-slate-700 cursor-pointer bg-white transition-colors max-w-xs truncate shadow-2xs">
+                        <FileUp className="w-4 h-4 text-slate-400 shrink-0" />
+                        <span className="truncate">
+                          {file ? file.name : 'Choose PDF'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="application/pdf"
+                          onChange={(e) => handleFileChange(card.id, e)}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <button
+                        onClick={() => handleSortClick(card)}
+                        disabled={!file || isProcessing}
+                        className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 rounded-lg transition-colors shadow-xs shrink-0 flex items-center gap-2"
+                      >
+                        {isProcessing ? (
+                          <>
+                            <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                            <span>Extracting...</span>
+                          </>
+                        ) : (
+                          <span>Sort</span>
+                        )}
+                      </button>
                     </div>
                   </div>
 
-                  {/* PDF Upload Controls */}
-                  <div className="flex flex-1 sm:justify-end items-center gap-3">
-                    <label className="flex items-center gap-2 px-3.5 py-2 border border-slate-200 hover:border-slate-300 rounded-lg text-[13px] font-medium text-slate-700 cursor-pointer bg-white transition-colors max-w-xs truncate shadow-2xs">
-                      <FileUp className="w-4 h-4 text-slate-400 shrink-0" />
-                      <span className="truncate">
-                        {file ? file.name : 'Choose PDF'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="application/pdf"
-                        onChange={(e) => handleFileChange(card.id, e)}
-                        className="hidden"
-                      />
-                    </label>
-
-                    {/* Buttons: 14px, Medium */}
-                    <button
-                      onClick={() => handleSortClick(card)}
-                      disabled={!file || isProcessing}
-                      className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 rounded-lg transition-colors shadow-xs shrink-0 flex items-center gap-2"
-                    >
-                      {isProcessing ? (
-                        <>
-                          <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          <span>Extracting...</span>
-                        </>
-                      ) : (
-                        <span>Sort</span>
-                      )}
-                    </button>
-                  </div>
+                  {/* Password Protection Area */}
+                  {pwdError && (
+                    <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[13px]">
+                      <div className="flex items-center gap-2 text-amber-900">
+                        <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          {pwdError === 'PASSWORD_INCORRECT'
+                            ? 'Incorrect password, try again'
+                            : 'This PDF is password protected'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 w-full sm:w-auto">
+                        <input
+                          type="password"
+                          value={cardPasswords[card.id] || ''}
+                          onChange={(e) =>
+                            setCardPasswords((prev) => ({ ...prev, [card.id]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSortClick(card);
+                          }}
+                          placeholder="Statement Password"
+                          className="px-3 py-1.5 text-[13px] border border-amber-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-amber-500 w-full sm:w-48"
+                        />
+                        <button
+                          onClick={() => handleSortClick(card)}
+                          disabled={!cardPasswords[card.id]?.trim() || isProcessing}
+                          className="px-3 py-1.5 text-[13px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 rounded-lg shrink-0"
+                        >
+                          Unlock
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {cardError && (
                     <div className="w-full text-[13px] text-rose-600 bg-rose-50 p-2.5 rounded border border-rose-200 flex items-center gap-2">
@@ -462,7 +543,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2.5">
-                {/* Section titles: 20px, Semibold */}
                 <h3 className="text-[18px] font-semibold text-slate-900 tracking-tight">
                   Combined Transaction Table
                 </h3>
@@ -470,14 +550,12 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   {processedTransactions.length} debits
                 </span>
               </div>
-              {/* Small helper text: 12px, Regular */}
               <p className="text-[12px] font-normal text-slate-500 mt-1">
                 All debit transactions merged from sorted cards. Assign each transaction in the "Cost To" column.
               </p>
             </div>
 
             <div className="flex items-center gap-2.5">
-              {/* Buttons: 14px, Medium */}
               <button
                 onClick={() => {
                   setManualCardId(cards[0]?.id || '');
@@ -504,7 +582,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
           {/* Filters Bar */}
           <div className="flex flex-wrap items-center gap-3 pt-2 text-[13px]">
-            {/* Search Input */}
             <div className="relative flex-1 min-w-[180px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
@@ -516,7 +593,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               />
             </div>
 
-            {/* Filter by Card */}
             <div className="flex items-center gap-2">
               <span className="text-slate-600 font-medium text-[13px]">Card:</span>
               <select
@@ -533,7 +609,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               </select>
             </div>
 
-            {/* Filter by Person */}
             <div className="flex items-center gap-2">
               <span className="text-slate-600 font-medium text-[13px]">Person:</span>
               <select
@@ -551,7 +626,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               </select>
             </div>
 
-            {/* Total Filtered Sum */}
             <div className="ml-auto text-[13px] font-semibold text-slate-900 bg-slate-50 px-3.5 py-1.5 rounded-lg border border-slate-200/80">
               Total: {formatCurrency(totalFilteredAmount)}
             </div>
@@ -575,7 +649,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                {/* Table headers: 13px, Semibold */}
                 <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold text-[13px] select-none">
                   <th className="py-3.5 px-4 w-12 text-center font-semibold">Sl No</th>
                   <th
@@ -618,7 +691,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   <th className="py-3.5 px-4 w-12 text-right"></th>
                 </tr>
               </thead>
-              {/* Body text: 14px, Regular */}
               <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
                 {processedTransactions.map((tx, idx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/60 transition-colors">
@@ -631,14 +703,13 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     <td className="py-3.5 px-4 font-medium text-slate-900 whitespace-nowrap">
                       {tx.card_name}
                     </td>
-                    <td className="py-3.5 px-4 text-slate-800 font-normal max-w-md truncate">
+                    <td className="py-3.5 px-4 text-slate-800 font-normal max-w-md truncate" title={tx.description}>
                       {tx.description}
                     </td>
                     <td className="py-3.5 px-4 text-right font-medium text-slate-900 whitespace-nowrap">
                       {formatCurrency(tx.amount)}
                     </td>
                     <td className="py-3.5 px-4">
-                      {/* Cost To dropdown - comes from People module */}
                       <select
                         value={tx.cost_to_person_id || ''}
                         onChange={(e) => handleAssignmentChange(tx.id, e.target.value)}
@@ -676,48 +747,126 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       {/* MODAL 1: Extracted Transactions Review Modal */}
       {reviewModalData && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-2xl w-full shadow-2xl flex flex-col max-h-[85vh]">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h3 className="text-[16px] font-semibold text-slate-900">
-                  Review Extracted Debits: {reviewModalData.card.issuer} {reviewModalData.card.card_name}
-                </h3>
-                <p className="text-[12px] font-normal text-slate-500 mt-0.5">
-                  Extracted from <span className="font-medium text-slate-700">{reviewModalData.file.name}</span>. Credits and non-debits were ignored.
-                </p>
-              </div>
-              <button
-                onClick={() => setReviewModalData(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="py-3 overflow-y-auto flex-1 space-y-2">
-              <div className="text-[13px] font-medium text-slate-600 mb-2 flex items-center justify-between">
-                <span>Select transactions to include ({reviewModalData.items.filter((i) => i.selected).length} selected):</span>
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-3xl w-full shadow-2xl flex flex-col max-h-[90vh]">
+            {/* Modal Header */}
+            <div className="border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-[16px] font-semibold text-slate-900">
+                    Review Extracted Debits: {reviewModalData.card.issuer} {reviewModalData.card.card_name}
+                  </h3>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-[12px] font-normal text-slate-500">
+                      File: <span className="font-medium text-slate-700">{reviewModalData.file.name}</span>
+                    </span>
+                    <span className="text-slate-300">•</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                      <ShieldCheck className="w-3 h-3 text-slate-500" />
+                      Detected: {reviewModalData.analysis.detectedBank}
+                    </span>
+                  </div>
+                </div>
                 <button
-                  type="button"
-                  onClick={() => {
-                    const allSelected = reviewModalData.items.every((i) => i.selected);
-                    setReviewModalData({
-                      ...reviewModalData,
-                      items: reviewModalData.items.map((i) => ({ ...i, selected: !allSelected })),
-                    });
-                  }}
-                  className="text-slate-500 hover:text-slate-900 text-[12px] font-medium"
+                  onClick={() => setReviewModalData(null)}
+                  className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
                 >
-                  Toggle All
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
+              {/* Issuer Mismatch Banner */}
+              {reviewModalData.analysis.issuerMismatch && (
+                <div className="mt-2.5 p-2.5 bg-amber-50 border border-amber-200/80 rounded-lg text-[12px] text-amber-800 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                  <span>
+                    This PDF looks like a {reviewModalData.analysis.detectedBank} statement but was uploaded to {reviewModalData.card.issuer}. Please check you chose the right card.
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Body / Items List */}
+            <div className="py-3 overflow-y-auto flex-1 space-y-2">
+              <div className="text-[13px] font-medium text-slate-600 mb-2 flex items-center justify-between">
+                <span>
+                  Transactions ({reviewModalData.items.filter((i) => i.selected).length} of {reviewModalData.items.length} selected):
+                </span>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowDiagnostics((prev) => !prev)}
+                    className="text-slate-500 hover:text-slate-900 text-[12px] font-medium flex items-center gap-1"
+                  >
+                    <Info className="w-3.5 h-3.5" />
+                    <span>{showDiagnostics ? 'Hide Diagnostics' : 'Why these rows?'}</span>
+                    {showDiagnostics ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allSelected = reviewModalData.items.every((i) => i.selected);
+                      setReviewModalData({
+                        ...reviewModalData,
+                        items: reviewModalData.items.map((i) => ({ ...i, selected: !allSelected })),
+                      });
+                    }}
+                    className="text-slate-600 hover:text-slate-900 text-[12px] font-medium"
+                  >
+                    Toggle All
+                  </button>
+                </div>
+              </div>
+
+              {/* Collapsible Diagnostics Panel */}
+              {showDiagnostics && reviewModalData.analysis.diagnostics && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-slate-600 space-y-1.5 animate-fadeIn">
+                  <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Parser Engine Diagnostics</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px]">
+                    <div className="bg-white p-1.5 rounded border border-slate-200">
+                      <div className="text-slate-400">Pages Scanned</div>
+                      <div className="font-semibold text-slate-800">{reviewModalData.analysis.diagnostics.pages}</div>
+                    </div>
+                    <div className="bg-white p-1.5 rounded border border-slate-200">
+                      <div className="text-slate-400">Text Items</div>
+                      <div className="font-semibold text-slate-800">{reviewModalData.analysis.diagnostics.textItems}</div>
+                    </div>
+                    <div className="bg-white p-1.5 rounded border border-slate-200">
+                      <div className="text-slate-400">Tables Found</div>
+                      <div className="font-semibold text-slate-800">{reviewModalData.analysis.diagnostics.tables.length}</div>
+                    </div>
+                    <div className="bg-white p-1.5 rounded border border-slate-200">
+                      <div className="text-slate-400">Bank Detected</div>
+                      <div className="font-semibold text-slate-800 truncate">{reviewModalData.analysis.detectedBank}</div>
+                    </div>
+                  </div>
+                  {Object.keys(reviewModalData.analysis.diagnostics.skipped || {}).length > 0 && (
+                    <div className="text-[11px] text-slate-500 pt-1">
+                      <strong>Exclusions: </strong>
+                      {Object.entries(reviewModalData.analysis.diagnostics.skipped).map(([reason, count]) => `${reason} (${count})`).join(', ')}
+                    </div>
+                  )}
+                  {reviewModalData.analysis.diagnostics.notes.length > 0 && (
+                    <div className="text-[11px] text-slate-500">
+                      <strong>Notes: </strong>
+                      {reviewModalData.analysis.diagnostics.notes.join(' | ')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Transactions List */}
               <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden text-[13px]">
                 {reviewModalData.items.map((item, idx) => (
-                  <label
+                  <div
                     key={item.id}
-                    className="p-3 flex items-center gap-3 hover:bg-slate-50 cursor-pointer transition-colors"
+                    className={`p-2.5 flex items-center gap-2.5 hover:bg-slate-50 transition-colors ${
+                      !item.selected ? 'opacity-60 bg-slate-50/40' : ''
+                    }`}
                   >
+                    {/* Selection Checkbox */}
                     <input
                       type="checkbox"
                       checked={item.selected}
@@ -730,49 +879,150 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                           ),
                         });
                       }}
-                      className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                      className="rounded border-slate-300 text-slate-900 focus:ring-slate-900 shrink-0"
                     />
-                    <span className="text-slate-500 w-28 shrink-0 font-normal">
+
+                    {/* Date */}
+                    <span className="text-slate-500 text-[12px] w-24 shrink-0 font-normal">
                       {item.date}
                     </span>
-                    <span className="flex-1 font-normal text-slate-800 truncate">
-                      {item.description}
-                    </span>
-                    <span className="font-medium text-slate-900 shrink-0">
-                      {formatCurrency(item.amount)}
-                    </span>
-                  </label>
+
+                    {/* Inline Editable Description with CSS Truncate and Badges */}
+                    <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={item.description}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setReviewModalData({
+                            ...reviewModalData,
+                            items: reviewModalData.items.map((it, i) =>
+                              i === idx ? { ...it, description: val } : it
+                            ),
+                          });
+                        }}
+                        className="w-full px-2 py-1 text-[13px] font-normal border border-transparent hover:border-slate-300 focus:border-slate-400 focus:bg-white rounded transition-colors truncate"
+                        title={item.description}
+                      />
+
+                      {/* Non-spend Badge */}
+                      {item.nonSpend && (
+                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 uppercase tracking-wider">
+                          Not a spend
+                        </span>
+                      )}
+
+                      {/* Kind Badge (fee / emi / interest) */}
+                      {(item.kind === 'fee' || item.kind === 'emi' || item.kind === 'interest') && (
+                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-100 text-amber-800 uppercase tracking-wider">
+                          {item.kind.toUpperCase()}
+                        </span>
+                      )}
+
+                      {/* Credit Badge */}
+                      {item.type === 'CR' && (
+                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-100 text-emerald-800 uppercase tracking-wider">
+                          Credit
+                        </span>
+                      )}
+
+                      {/* Low Confidence Marker */}
+                      {item.confidence !== undefined && item.confidence < 0.7 && (
+                        <span
+                          className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-rose-100 text-rose-700"
+                          title="Confidence score < 0.7. Please verify."
+                        >
+                          Review
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Inline Editable Amount */}
+                    <div className="shrink-0 flex items-center gap-1">
+                      <span className="text-slate-400 text-[12px]">₹</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={item.amount}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value) || 0;
+                          setReviewModalData({
+                            ...reviewModalData,
+                            items: reviewModalData.items.map((it, i) =>
+                              i === idx ? { ...it, amount: val } : it
+                            ),
+                          });
+                        }}
+                        className="w-24 text-right px-1.5 py-1 text-[13px] font-semibold text-slate-900 border border-transparent hover:border-slate-300 focus:border-slate-400 focus:bg-white rounded transition-colors"
+                        title="Click to edit amount"
+                      />
+                    </div>
+
+                    {/* Remove row button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReviewModalData({
+                          ...reviewModalData,
+                          items: reviewModalData.items.filter((_, i) => i !== idx),
+                        });
+                      }}
+                      className="text-slate-400 hover:text-rose-600 p-1 text-[11px] rounded"
+                      title="Remove row"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-              <div className="text-[13px] font-medium text-slate-700">
-                Total Debit Amount:{' '}
-                <span className="font-semibold text-slate-900">
-                  {formatCurrency(
-                    reviewModalData.items
-                      .filter((i) => i.selected)
-                      .reduce((sum, i) => sum + i.amount, 0)
-                  )}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReviewModalData(null)}
-                  className="px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCommitExtracted}
-                  className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-xs"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Import to Combined Table</span>
-                </button>
+            {/* Reconciliation Note Footer & Action Buttons */}
+            <div className="pt-3 border-t border-slate-100 space-y-3">
+              {/* Reconciliation Note Footer under Total Debit Amount */}
+              {reviewModalData.analysis.reconciliation.matched ? (
+                <div className="text-[12px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    Statement says ₹{reviewModalData.analysis.reconciliation.statementTotal?.toFixed(2)} ✓ matches
+                  </span>
+                </div>
+              ) : reviewModalData.analysis.reconciliation.statementTotal !== undefined ? (
+                <div className="text-[12px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>{reviewModalData.analysis.reconciliation.notes[0]}</span>
+                </div>
+              ) : null}
+
+              {/* Bottom Buttons */}
+              <div className="flex items-center justify-between">
+                <div className="text-[13px] font-medium text-slate-700">
+                  Total Debit Amount:{' '}
+                  <span className="font-semibold text-slate-900">
+                    {formatCurrency(
+                      reviewModalData.items
+                        .filter((i) => i.selected)
+                        .reduce((sum, i) => sum + i.amount, 0)
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReviewModalData(null)}
+                    className="px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCommitExtracted}
+                    className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-xs"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Import to Combined Table</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -916,7 +1166,6 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 </select>
               </div>
 
-              {/* Buttons: 14px, Medium */}
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
                   type="button"

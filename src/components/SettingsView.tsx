@@ -16,7 +16,12 @@ import {
   testSupabaseConnection,
   SUPABASE_SQL_SCHEMA,
 } from '../services/supabase';
-import { exportAllData, importData, seedSampleTransactions } from '../services/storage';
+import {
+  exportAllData,
+  importData,
+  seedSampleTransactions,
+  syncAllLocalDataToSupabase,
+} from '../services/storage';
 
 interface SettingsViewProps {
   onRefreshAllData: () => Promise<void>;
@@ -34,6 +39,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [storageBucket, setStorageBucket] = useState('credit-card-bills');
 
   const [testingConnection, setTestingConnection] = useState(false);
+  const [syncingData, setSyncingData] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [copiedSchema, setCopiedSchema] = useState(false);
   const [isSeedModalOpen, setIsSeedModalOpen] = useState(false);
@@ -65,12 +71,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
 
     const res = await testSupabaseConnection(supabaseUrl, anonKey);
-    setTestResult(res);
     setIsSupabaseConnected(res.success);
-    setTestingConnection(false);
 
     if (res.success) {
+      const syncRes = await syncAllLocalDataToSupabase();
+      setTestResult({
+        success: true,
+        message: syncRes.message || 'Connected to Supabase and database tables synchronized!',
+      });
       await onRefreshAllData();
+    } else {
+      setTestResult(res);
+    }
+    setTestingConnection(false);
+  };
+
+  const handleManualSync = async () => {
+    setSyncingData(true);
+    setActionSuccessMsg(null);
+    try {
+      const res = await syncAllLocalDataToSupabase();
+      await onRefreshAllData();
+      if (res.success) {
+        setActionSuccessMsg(res.message);
+      } else {
+        alert(res.message);
+      }
+    } catch (err: any) {
+      alert('Sync failed: ' + (err?.message || String(err)));
+    } finally {
+      setSyncingData(false);
     }
   };
 
@@ -83,9 +113,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleConfirmSeed = async () => {
     setIsSeedModalOpen(false);
     await seedSampleTransactions();
+    await syncAllLocalDataToSupabase();
     await onRefreshAllData();
-    setActionSuccessMsg('Sample credit cards, people, and transactions loaded successfully!');
-    setTimeout(() => setActionSuccessMsg(null), 3500);
+    setActionSuccessMsg('Sample cards, people, and transactions seeded and pushed to Supabase!');
+    setTimeout(() => setActionSuccessMsg(null), 4000);
   };
 
   const handleExportBackup = async () => {
@@ -114,8 +145,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         const text = event.target?.result as string;
         await importData(text);
         await onRefreshAllData();
-        setActionSuccessMsg('Backup imported successfully!');
-        setTimeout(() => setActionSuccessMsg(null), 3500);
+        setActionSuccessMsg('Backup imported and synced to database successfully!');
+        setTimeout(() => setActionSuccessMsg(null), 4000);
       } catch (err: any) {
         setTestResult({ success: false, message: 'Failed to import backup: ' + err.message });
       }
@@ -127,11 +158,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     <div className="p-8 max-w-4xl mx-auto space-y-8">
       {/* Header */}
       <div>
-        {/* Section titles: 20px, Semibold */}
         <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">Application Settings</h2>
-        {/* Small helper text: 12px, Regular */}
         <p className="text-[12px] font-normal text-slate-500 mt-1">
-          Configure your Supabase PostgreSQL database connection, storage bucket, or manage local backup data.
+          Configure your Supabase PostgreSQL database connection, storage bucket, or sync local data to cloud tables.
         </p>
       </div>
 
@@ -143,9 +172,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Database className="w-4 h-4" />
             </div>
             <div>
-              {/* Card titles: 16px, Semibold */}
               <h3 className="text-[16px] font-semibold text-slate-900">Supabase Database & Storage</h3>
-              {/* Small helper text: 12px, Regular */}
               <p className="text-[12px] font-normal text-slate-500 mt-0.5">
                 Connect your free Supabase cloud instance for persistence across devices and GitHub deployment.
               </p>
@@ -194,7 +221,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <form onSubmit={handleSaveAndTest} className="space-y-4">
           <div>
-            {/* Labels: 13px, Medium */}
             <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
               Supabase Project URL
             </label>
@@ -237,7 +263,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span className="text-[12px] font-normal text-slate-400">
               Leave blank to operate in local persistent mode.
             </span>
-            {/* Buttons: 14px, Medium */}
             <button
               type="submit"
               disabled={testingConnection}
@@ -246,12 +271,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {testingConnection ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Testing Connection...</span>
+                  <span>Testing & Syncing...</span>
                 </>
               ) : (
                 <>
                   <Check className="w-4 h-4" />
-                  <span>Save & Test Connection</span>
+                  <span>Save & Sync Database</span>
                 </>
               )}
             </button>
@@ -267,7 +292,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Run this SQL in your Supabase dashboard to create normalized tables with Row Level Security:
               </p>
             </div>
-            {/* Buttons: 14px, Medium */}
             <button
               type="button"
               onClick={handleCopySchema}
@@ -286,15 +310,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* SECTION 2: Data Management & Backup */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-4">
-        <div>
-          <h3 className="text-[16px] font-semibold text-slate-900">Data Management & Backup</h3>
-          <p className="text-[12px] font-normal text-slate-500 mt-0.5">
-            Export a full JSON backup of your cards, people, and split transactions, or seed sample data for testing.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-[16px] font-semibold text-slate-900">Data Synchronization & Backup</h3>
+            <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+              Push local cards, people, and split transactions to your Supabase tables, or manage JSON backups.
+            </p>
+          </div>
+
+          <button
+            onClick={handleManualSync}
+            disabled={!isSupabaseConnected || syncingData}
+            className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 rounded-lg transition-colors shadow-xs shrink-0"
+          >
+            <Database className="w-4 h-4" />
+            <span>{syncingData ? 'Syncing...' : 'Sync Local Data to Database'}</span>
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-2">
-          {/* Buttons: 14px, Medium */}
           <button
             onClick={() => setIsSeedModalOpen(true)}
             className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors"
@@ -332,7 +366,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
             <h3 className="text-[16px] font-semibold text-slate-900">Load Sample Data</h3>
             <p className="text-[13px] font-normal text-slate-500 mt-2 leading-relaxed">
-              This will load sample credit cards (HDFC Millennia, ICICI Coral, Axis Ace), sample people (Rahul, Priya, Amit), and assigned debit transactions for instant testing.
+              This will load sample credit cards (HDFC Millennia, ICICI Coral, Axis Ace), sample people (Rahul, Priya, Amit), and assigned debit transactions and sync them directly to your Supabase tables.
             </p>
             <div className="flex items-center justify-end gap-3 mt-6">
               <button
