@@ -66,25 +66,9 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
   const handlePrintPdf = () => {
     if (!shareData) return;
     try {
-      const doc = generatePersonSharePdf(shareData);
-      const blob = doc.output('blob');
-      const blobUrl = URL.createObjectURL(blob);
-      const iframe = document.createElement('iframe');
-      iframe.style.position = 'fixed';
-      iframe.style.right = '0';
-      iframe.style.bottom = '0';
-      iframe.style.width = '0';
-      iframe.style.height = '0';
-      iframe.style.border = '0';
-      iframe.src = blobUrl;
-      document.body.appendChild(iframe);
-      iframe.onload = () => {
-        setTimeout(() => {
-          iframe.contentWindow?.print();
-        }, 100);
-      };
+      window.print();
     } catch (err) {
-      console.error(err);
+      console.error('Print error:', err);
     }
   };
 

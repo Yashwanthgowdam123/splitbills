@@ -459,28 +459,39 @@ export async function saveTransactionsBatch(newTransactions: Transaction[]): Pro
   const supabase = getSupabaseClient();
   if (supabase) {
     try {
-      const records = newTransactions.map((t) => ({
-        id: toValidUuid(t.id),
-        bill_id: t.bill_id ? toValidUuid(t.bill_id) : null,
-        card_id: toValidUuid(t.card_id),
-        card_name: t.card_name,
-        date: t.date,
-        description: t.description,
-        amount: t.amount,
-        created_at: t.created_at,
-      }));
+      const bills = await fetchUploadedBills();
+      const validBillIds = new Set(bills.map((b) => toValidUuid(b.id)));
+
+      const records = newTransactions.map((t) => {
+        const billIdUuid = t.bill_id ? toValidUuid(t.bill_id) : null;
+        return {
+          id: toValidUuid(t.id),
+          bill_id: billIdUuid && validBillIds.has(billIdUuid) ? billIdUuid : null,
+          card_id: toValidUuid(t.card_id),
+          card_name: t.card_name,
+          date: t.date,
+          description: t.description,
+          amount: t.amount,
+          created_at: t.created_at,
+        };
+      });
       await supabase.from('transactions').upsert(records);
 
-      // Save assignments
-      const assignments = newTransactions
+      // Save assignments (deduplicated by transaction_id)
+      const assignMap = new Map<string, { transaction_id: string; person_id: string; assigned_at: string }>();
+      newTransactions
         .filter((t) => t.cost_to_person_id)
-        .map((t) => ({
-          transaction_id: toValidUuid(t.id),
-          person_id: toValidUuid(t.cost_to_person_id!),
-          assigned_at: new Date().toISOString(),
-        }));
+        .forEach((t) => {
+          const txId = toValidUuid(t.id);
+          assignMap.set(txId, {
+            transaction_id: txId,
+            person_id: toValidUuid(t.cost_to_person_id!),
+            assigned_at: new Date().toISOString(),
+          });
+        });
+      const assignments = Array.from(assignMap.values());
       if (assignments.length > 0) {
-        await supabase.from('transaction_assignments').upsert(assignments);
+        await supabase.from('transaction_assignments').upsert(assignments, { onConflict: 'transaction_id' });
       }
     } catch (err) {
       console.error('Supabase saveTransactionsBatch error:', err);
@@ -505,13 +516,16 @@ export async function updateTransactionAssignment(
   if (supabase) {
     try {
       if (personId) {
-        await supabase.from('transaction_assignments').upsert([
-          {
-            transaction_id: toValidUuid(transactionId),
-            person_id: toValidUuid(personId),
-            assigned_at: new Date().toISOString(),
-          },
-        ]);
+        await supabase.from('transaction_assignments').upsert(
+          [
+            {
+              transaction_id: toValidUuid(transactionId),
+              person_id: toValidUuid(personId),
+              assigned_at: new Date().toISOString(),
+            },
+          ],
+          { onConflict: 'transaction_id' }
+        );
       } else {
         await supabase
           .from('transaction_assignments')
@@ -615,32 +629,46 @@ export async function syncAllLocalDataToSupabase(): Promise<{ success: boolean; 
     }
 
     // 4. Sync Transactions
+    const validBillIds = new Set(billRecords.map((b) => b.id));
     const transactions = getLocal<Transaction[]>(TRANSACTIONS_STORAGE_KEY, []);
-    const txRecords = transactions.map((t) => ({
-      id: toValidUuid(t.id),
-      bill_id: t.bill_id ? toValidUuid(t.bill_id) : null,
-      card_id: toValidUuid(t.card_id),
-      card_name: t.card_name,
-      date: t.date,
-      description: t.description,
-      amount: t.amount,
-      created_at: t.created_at || new Date().toISOString(),
-    }));
+    const txRecords = transactions.map((t) => {
+      const billIdUuid = t.bill_id ? toValidUuid(t.bill_id) : null;
+      return {
+        id: toValidUuid(t.id),
+        bill_id: billIdUuid && validBillIds.has(billIdUuid) ? billIdUuid : null,
+        card_id: toValidUuid(t.card_id),
+        card_name: t.card_name,
+        date: t.date,
+        description: t.description,
+        amount: t.amount,
+        created_at: t.created_at || new Date().toISOString(),
+      };
+    });
     if (txRecords.length > 0) {
       const { error: txErr } = await supabase.from('transactions').upsert(txRecords);
       if (txErr) console.error('Supabase transactions sync error:', txErr);
     }
 
-    // 5. Sync Transaction Assignments
-    const assignments = transactions
+    // 5. Sync Transaction Assignments (deduplicated by transaction_id)
+    const validTxIds = new Set(txRecords.map((t) => t.id));
+    const assignMap = new Map<string, { transaction_id: string; person_id: string; assigned_at: string }>();
+    transactions
       .filter((t) => t.cost_to_person_id)
-      .map((t) => ({
-        transaction_id: toValidUuid(t.id),
-        person_id: toValidUuid(t.cost_to_person_id!),
-        assigned_at: new Date().toISOString(),
-      }));
+      .forEach((t) => {
+        const txId = toValidUuid(t.id);
+        if (validTxIds.has(txId)) {
+          assignMap.set(txId, {
+            transaction_id: txId,
+            person_id: toValidUuid(t.cost_to_person_id!),
+            assigned_at: new Date().toISOString(),
+          });
+        }
+      });
+    const assignments = Array.from(assignMap.values());
     if (assignments.length > 0) {
-      const { error: assignErr } = await supabase.from('transaction_assignments').upsert(assignments);
+      const { error: assignErr } = await supabase
+        .from('transaction_assignments')
+        .upsert(assignments, { onConflict: 'transaction_id' });
       if (assignErr) console.error('Supabase transaction_assignments sync error:', assignErr);
     }
 
