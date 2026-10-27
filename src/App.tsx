@@ -7,6 +7,7 @@ import { PeopleView } from './components/PeopleView';
 import { BillSortingView } from './components/BillSortingView';
 import { MyShareView } from './components/MyShareView';
 import { SettingsView } from './components/SettingsView';
+import { AdminLockModal } from './components/AdminLockModal';
 import { ActiveTab, CreditCard, Person, Transaction, UploadedBill } from './types';
 import {
   fetchCards,
@@ -34,6 +35,43 @@ export default function App() {
   const [uploadedBills, setUploadedBills] = useState<UploadedBill[]>([]);
   const [isSupabaseConnected, setIsSupabaseConnected] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Admin lock state
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [isLockModalOpen, setIsLockModalOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [lockModalDescription, setLockModalDescription] = useState<string>('');
+
+  const requireUnlock = useCallback((action: () => void, description?: string) => {
+    if (isUnlocked) {
+      action();
+    } else {
+      setPendingAction(() => action);
+      if (description) {
+        setLockModalDescription(description);
+      } else {
+        setLockModalDescription('This action requires master admin authorization.');
+      }
+      setIsLockModalOpen(true);
+    }
+  }, [isUnlocked]);
+
+  const handleToggleLock = () => {
+    if (isUnlocked) {
+      setIsUnlocked(false);
+    } else {
+      setLockModalDescription('Enter master admin password to allow adding, editing, deleting, or importing data.');
+      setIsLockModalOpen(true);
+    }
+  };
+
+  const handleLockSuccess = () => {
+    setIsUnlocked(true);
+    if (pendingAction) {
+      pendingAction();
+      setPendingAction(null);
+    }
+  };
 
   // Load all data
   const loadAllData = useCallback(async () => {
@@ -149,9 +187,9 @@ export default function App() {
     if (activeTab === 'dashboard' || activeTab === 'sorting') {
       setActiveTab('sorting');
     } else if (activeTab === 'cards') {
-      // Trigger card add modal via tab if needed
+      setActiveTab('cards');
     } else if (activeTab === 'people') {
-      // Trigger people add modal via tab if needed
+      setActiveTab('people');
     }
   };
 
@@ -171,6 +209,8 @@ export default function App() {
         <Header
           activeTab={activeTab}
           isSupabaseConnected={isSupabaseConnected}
+          isUnlocked={isUnlocked}
+          onToggleLock={handleToggleLock}
           onQuickAction={handleHeaderQuickAction}
           onSyncDatabase={async () => {
             await syncAllLocalDataToSupabase();
@@ -201,6 +241,8 @@ export default function App() {
                   cards={cards}
                   onSaveCard={handleSaveCard}
                   onDeleteCard={handleDeleteCard}
+                  isUnlocked={isUnlocked}
+                  onRequireUnlock={requireUnlock}
                 />
               )}
 
@@ -210,6 +252,8 @@ export default function App() {
                   transactions={transactions}
                   onSavePerson={handleSavePerson}
                   onDeletePerson={handleDeletePerson}
+                  isUnlocked={isUnlocked}
+                  onRequireUnlock={requireUnlock}
                 />
               )}
 
@@ -223,6 +267,8 @@ export default function App() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onClearAllTransactions={handleClearAllTransactions}
                   onSaveBillRecord={handleSaveBillRecord}
+                  isUnlocked={isUnlocked}
+                  onRequireUnlock={requireUnlock}
                 />
               )}
 
@@ -239,12 +285,26 @@ export default function App() {
                   onRefreshAllData={loadAllData}
                   isSupabaseConnected={isSupabaseConnected}
                   setIsSupabaseConnected={setIsSupabaseConnected}
+                  isUnlocked={isUnlocked}
+                  onRequireUnlock={requireUnlock}
+                  onToggleLock={handleToggleLock}
                 />
               )}
             </>
           )}
         </main>
       </div>
+
+      {/* Admin Lock Modal */}
+      <AdminLockModal
+        isOpen={isLockModalOpen}
+        onClose={() => {
+          setIsLockModalOpen(false);
+          setPendingAction(null);
+        }}
+        onSuccess={handleLockSuccess}
+        actionDescription={lockModalDescription}
+      />
     </div>
   );
 }

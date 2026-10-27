@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, Users, AlertCircle, X, Check, Phone, FileText } from 'lucide-react';
+import { Plus, Edit2, Trash2, Users, AlertCircle, X, Check, Phone, FileText, Lock } from 'lucide-react';
 import { Person, Transaction } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
 
@@ -8,6 +8,8 @@ interface PeopleViewProps {
   transactions: Transaction[];
   onSavePerson: (person: Omit<Person, 'id' | 'created_at'> & { id?: string }) => Promise<void>;
   onDeletePerson: (id: string) => Promise<void>;
+  isUnlocked: boolean;
+  onRequireUnlock: (action: () => void, description?: string) => void;
 }
 
 export const PeopleView: React.FC<PeopleViewProps> = ({
@@ -15,6 +17,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   transactions,
   onSavePerson,
   onDeletePerson,
+  isUnlocked,
+  onRequireUnlock,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
@@ -28,21 +32,25 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const openAddModal = () => {
-    setEditingPerson(null);
-    setName('');
-    setPhone('');
-    setNotes('');
-    setErrorMsg('');
-    setIsModalOpen(true);
+    onRequireUnlock(() => {
+      setEditingPerson(null);
+      setName('');
+      setPhone('');
+      setNotes('');
+      setErrorMsg('');
+      setIsModalOpen(true);
+    }, 'Adding people requires admin authorization.');
   };
 
   const openEditModal = (p: Person) => {
-    setEditingPerson(p);
-    setName(p.name);
-    setPhone(p.phone || '');
-    setNotes(p.notes || '');
-    setErrorMsg('');
-    setIsModalOpen(true);
+    onRequireUnlock(() => {
+      setEditingPerson(p);
+      setName(p.name);
+      setPhone(p.phone || '');
+      setNotes(p.notes || '');
+      setErrorMsg('');
+      setIsModalOpen(true);
+    }, 'Editing person details requires admin authorization.');
   };
 
   const closeModal = () => {
@@ -75,6 +83,12 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     }
   };
 
+  const handleDeleteClick = (id: string) => {
+    onRequireUnlock(() => {
+      setDeleteConfirmId(id);
+    }, 'Removing people requires admin authorization.');
+  };
+
   const handleDelete = async (id: string) => {
     try {
       await onDeletePerson(id);
@@ -99,20 +113,17 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       {/* Top Banner & Action */}
       <div className="flex items-center justify-between">
         <div>
-          {/* Section titles: 20px, Semibold */}
           <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">People</h2>
-          {/* Small helper text: 12px, Regular */}
           <p className="text-[12px] font-normal text-slate-500 mt-1">
             Friends, roommates, and family to whom you can assign credit card debit transactions.
           </p>
         </div>
-        {/* Buttons: 14px, Medium */}
         <button
           onClick={openAddModal}
           className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs"
         >
           <Plus className="w-4 h-4" />
-          <span>Add Person</span>
+          <span>Add Person {!isUnlocked && <Lock className="w-3.5 h-3.5 text-amber-300 inline ml-1" />}</span>
         </button>
       </div>
 
@@ -137,7 +148,6 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                {/* Table headers: 13px, Semibold */}
                 <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold text-[13px]">
                   <th className="py-3.5 px-4 font-semibold">Name</th>
                   <th className="py-3.5 px-4 font-semibold">Phone Number</th>
@@ -147,7 +157,6 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   <th className="py-3.5 px-4 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
-              {/* Body text: 14px, Regular */}
               <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
                 {people.map((person) => {
                   const assignedTotal = getAssignedTotal(person.id);
@@ -193,7 +202,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => setDeleteConfirmId(person.id)}
+                            onClick={() => handleDeleteClick(person.id)}
                             className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
                             title="Delete Person"
                           >
@@ -300,7 +309,6 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                 />
               </div>
 
-              {/* Buttons: 14px, Medium */}
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
                   type="button"

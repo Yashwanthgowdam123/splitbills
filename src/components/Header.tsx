@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Database, Plus, Upload, CheckCircle2, RefreshCw, Check } from 'lucide-react';
+import { Database, Plus, Upload, CheckCircle2, RefreshCw, Check, Lock, Unlock } from 'lucide-react';
 import { ActiveTab } from '../types';
 
 interface HeaderProps {
   activeTab: ActiveTab;
   isSupabaseConnected: boolean;
+  isUnlocked: boolean;
+  onToggleLock: () => void;
   onQuickAction?: () => void;
   onSyncDatabase?: () => Promise<void>;
 }
@@ -12,6 +14,8 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   isSupabaseConnected,
+  isUnlocked,
+  onToggleLock,
   onQuickAction,
   onSyncDatabase,
 }) => {
@@ -91,9 +95,36 @@ export const Header: React.FC<HeaderProps> = ({
         <h1 className="text-[15px] font-semibold text-slate-900 tracking-tight">{details.title}</h1>
       </div>
 
-      {/* Right: Storage connection status & Action button */}
+      {/* Right: Lock status, Storage connection status & Action button */}
       <div className="flex items-center gap-3">
-        {/* Sync Data with DB Button */}
+        {/* Admin Lock Status Pill */}
+        <button
+          onClick={onToggleLock}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors ${
+            isUnlocked
+              ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/80'
+              : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200/80'
+          }`}
+          title={
+            isUnlocked
+              ? 'Admin features unlocked. Click to lock editing features.'
+              : 'App modifications locked. Click to enter admin password.'
+          }
+        >
+          {isUnlocked ? (
+            <>
+              <Unlock className="w-3.5 h-3.5 text-amber-600" />
+              <span>Admin Unlocked</span>
+            </>
+          ) : (
+            <>
+              <Lock className="w-3.5 h-3.5 text-slate-500" />
+              <span>Protected Mode</span>
+            </>
+          )}
+        </button>
+
+        {/* Sync Data with DB Button (Always Unlocked) */}
         {onSyncDatabase && (
           <button
             onClick={handleSyncClick}
@@ -103,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 : 'bg-slate-100/90 text-slate-700 hover:bg-slate-200/80 border-slate-200/80'
             }`}
-            title="Sync all local data with Supabase Database"
+            title="Sync all local data with Supabase Database (Unlocked for all users)"
           >
             {isSyncing ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-600" />
@@ -131,7 +162,7 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
 
-        {/* Buttons: 14px, Medium as requested */}
+        {/* Action Button */}
         {details.buttonLabel && ActionIcon && onQuickAction && (
           <button
             onClick={onQuickAction}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Database,
   CheckCircle2,
@@ -10,6 +10,9 @@ import {
   HardDrive,
   ShieldCheck,
   Layers,
+  Lock,
+  Unlock,
+  KeyRound,
 } from 'lucide-react';
 import {
   getSavedSupabaseConfig,
@@ -25,16 +28,23 @@ interface SettingsViewProps {
   onRefreshAllData: () => Promise<void>;
   isSupabaseConnected: boolean;
   setIsSupabaseConnected: (val: boolean) => void;
+  isUnlocked: boolean;
+  onRequireUnlock: (action: () => void, description?: string) => void;
+  onToggleLock: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   onRefreshAllData,
   isSupabaseConnected,
+  isUnlocked,
+  onRequireUnlock,
+  onToggleLock,
 }) => {
   const config = getSavedSupabaseConfig();
   const [syncingData, setSyncingData] = useState(false);
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
   const [copiedSchema, setCopiedSchema] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleManualSync = async () => {
     setSyncingData(true);
@@ -76,7 +86,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportBackupClick = () => {
+    onRequireUnlock(() => {
+      fileInputRef.current?.click();
+    }, 'Importing and overwriting backup data requires admin authorization.');
+  };
+
+  const handleImportBackupFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -90,6 +106,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setTimeout(() => setActionSuccessMsg(null), 4000);
       } catch (err: any) {
         alert('Failed to import backup: ' + (err as Error).message);
+      } finally {
+        if (e.target) e.target.value = '';
       }
     };
     reader.readAsText(file);
@@ -101,11 +119,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div>
         <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">Application Settings</h2>
         <p className="text-[12px] font-normal text-slate-500 mt-1">
-          Manage your cloud database connection, trigger data synchronization, or export JSON backups.
+          Manage your cloud database connection, trigger data synchronization, master lock security, or export JSON backups.
         </p>
       </div>
 
-      {/* SECTION 1: Database Status & Sync Panel */}
+      {/* SECTION 1: Admin Locking Mechanism Panel */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-3">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+              isUnlocked ? 'bg-amber-100 text-amber-800' : 'bg-slate-900 text-white'
+            }`}>
+              {isUnlocked ? <Unlock className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+            </div>
+            <div>
+              <h3 className="text-[16px] font-semibold text-slate-900">Admin Modification Lock</h3>
+              <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+                Restricts Add, Edit, Delete, and Import features. PDF Export & DB Sync are always unlocked.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onToggleLock}
+            className={`flex items-center gap-2 px-4 py-2 text-[14px] font-medium rounded-lg transition-colors border shadow-xs ${
+              isUnlocked
+                ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                : 'bg-slate-900 text-white hover:bg-slate-800 border-slate-900'
+            }`}
+          >
+            {isUnlocked ? (
+              <>
+                <Lock className="w-4 h-4" />
+                <span>Lock Editing Features</span>
+              </>
+            ) : (
+              <>
+                <KeyRound className="w-4 h-4" />
+                <span>Unlock with Admin Password</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="p-4 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2 text-[13px]">
+          <div className="flex items-center gap-2 font-medium text-slate-800">
+            <KeyRound className="w-4 h-4 text-slate-500" />
+            <span>Master Password Configuration (`.env`)</span>
+          </div>
+          <p className="text-slate-600 font-normal leading-relaxed text-[12px]">
+            The admin password is read strictly from <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-800 font-mono text-[11px]">VITE_ADMIN_PASSWORD</code> in your <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-800 font-mono text-[11px]">.env</code> file. To reset or change your password, update <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-800 font-mono text-[11px]">.env</code> directly.
+          </p>
+        </div>
+      </div>
+
+      {/* SECTION 2: Database Status & Sync Panel */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
@@ -145,6 +213,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={handleManualSync}
               disabled={syncingData}
               className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+              title="Unlocked for all users"
             >
               <RefreshCw className={`w-4 h-4 ${syncingData ? 'animate-spin' : ''}`} />
               <span>{syncingData ? 'Syncing...' : 'Sync Data with DB'}</span>
@@ -206,12 +275,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* SECTION 2: Data Backup & Restore */}
+      {/* SECTION 3: Data Backup & Restore */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-4">
         <div>
           <h3 className="text-[16px] font-semibold text-slate-900">Backup & Data Portability</h3>
           <p className="text-[12px] font-normal text-slate-500 mt-0.5">
-            Export a full JSON backup of all cards, people, and split transactions, or restore from a backup file.
+            Export a full JSON backup (unlocked) or import/restore data (requires admin password).
           </p>
         </div>
 
@@ -224,11 +293,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span>Export Backup (JSON)</span>
           </button>
 
-          <label className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors cursor-pointer">
+          <button
+            onClick={handleImportBackupClick}
+            className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors"
+          >
             <Upload className="w-4 h-4 text-slate-600" />
-            <span>Import Backup (JSON)</span>
-            <input type="file" accept=".json" onChange={handleImportBackup} className="hidden" />
-          </label>
+            <span>Import Backup (JSON) {!isUnlocked && '🔒'}</span>
+          </button>
+          <input
+            type="file"
+            ref={fileInputRef}
+            accept=".json"
+            onChange={handleImportBackupFile}
+            className="hidden"
+          />
         </div>
       </div>
     </div>

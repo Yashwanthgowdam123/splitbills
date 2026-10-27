@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, CreditCard as CardIcon, AlertCircle, X, Check } from 'lucide-react';
+import { Plus, Edit2, Trash2, CreditCard as CardIcon, AlertCircle, X, Check, Lock } from 'lucide-react';
 import { CreditCard, CardNetwork } from '../types';
 
 interface CreditCardsViewProps {
   cards: CreditCard[];
   onSaveCard: (card: Omit<CreditCard, 'id' | 'created_at'> & { id?: string }) => Promise<void>;
   onDeleteCard: (id: string) => Promise<void>;
+  isUnlocked: boolean;
+  onRequireUnlock: (action: () => void, description?: string) => void;
 }
 
 const NETWORKS: CardNetwork[] = ['Visa', 'MasterCard', 'RuPay', 'Amex', 'Diners Club'];
@@ -15,6 +17,8 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   cards,
   onSaveCard,
   onDeleteCard,
+  isUnlocked,
+  onRequireUnlock,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<CreditCard | null>(null);
@@ -31,27 +35,31 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const openAddModal = () => {
-    setEditingCard(null);
-    setIssuer('HDFC');
-    setCardName('');
-    setNetwork('Visa');
-    setBillDueDate('11th of month');
-    setStatementDate('20th of month');
-    setLast4Digits('');
-    setErrorMsg('');
-    setIsModalOpen(true);
+    onRequireUnlock(() => {
+      setEditingCard(null);
+      setIssuer('HDFC');
+      setCardName('');
+      setNetwork('Visa');
+      setBillDueDate('11th of month');
+      setStatementDate('20th of month');
+      setLast4Digits('');
+      setErrorMsg('');
+      setIsModalOpen(true);
+    }, 'Adding credit cards requires admin authorization.');
   };
 
   const openEditModal = (card: CreditCard) => {
-    setEditingCard(card);
-    setIssuer(card.issuer);
-    setCardName(card.card_name);
-    setNetwork(card.network);
-    setBillDueDate(card.bill_due_date);
-    setStatementDate(card.statement_date);
-    setLast4Digits(card.last_4_digits || '');
-    setErrorMsg('');
-    setIsModalOpen(true);
+    onRequireUnlock(() => {
+      setEditingCard(card);
+      setIssuer(card.issuer);
+      setCardName(card.card_name);
+      setNetwork(card.network);
+      setBillDueDate(card.bill_due_date);
+      setStatementDate(card.statement_date);
+      setLast4Digits(card.last_4_digits || '');
+      setErrorMsg('');
+      setIsModalOpen(true);
+    }, 'Editing credit card details requires admin authorization.');
   };
 
   const closeModal = () => {
@@ -92,6 +100,12 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     }
   };
 
+  const handleDeleteClick = (id: string) => {
+    onRequireUnlock(() => {
+      setDeleteConfirmId(id);
+    }, 'Deleting credit cards requires admin authorization.');
+  };
+
   const handleDelete = async (id: string) => {
     try {
       await onDeleteCard(id);
@@ -106,20 +120,17 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       {/* Top Banner & Action */}
       <div className="flex items-center justify-between">
         <div>
-          {/* Section titles: 20px, Semibold */}
           <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">Credit Cards</h2>
-          {/* Small helper text: 12px, Regular */}
           <p className="text-[12px] font-normal text-slate-500 mt-1">
             Manage your personal cards, networks, and due dates for automatic bill sorting.
           </p>
         </div>
-        {/* Buttons: 14px, Medium */}
         <button
           onClick={openAddModal}
           className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs"
         >
           <Plus className="w-4 h-4" />
-          <span>Add Credit Card</span>
+          <span>Add Credit Card {!isUnlocked && <Lock className="w-3.5 h-3.5 text-amber-300 inline ml-1" />}</span>
         </button>
       </div>
 
@@ -144,7 +155,6 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                {/* Table headers: 13px, Semibold */}
                 <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold text-[13px]">
                   <th className="py-3.5 px-4 font-semibold">Issuer</th>
                   <th className="py-3.5 px-4 font-semibold">Card Name</th>
@@ -155,7 +165,6 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <th className="py-3.5 px-4 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
-              {/* Body text: 14px, Regular */}
               <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
                 {cards.map((card) => (
                   <tr key={card.id} className="hover:bg-slate-50/50 transition-colors">
@@ -187,7 +196,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => setDeleteConfirmId(card.id)}
+                          onClick={() => handleDeleteClick(card.id)}
                           className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
                           title="Delete Card"
                         >
@@ -255,7 +264,6 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  {/* Labels: 13px, Medium */}
                   <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
                     Issuer *
                   </label>
@@ -353,7 +361,6 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </div>
               </div>
 
-              {/* Buttons: 14px, Medium */}
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
                   type="button"

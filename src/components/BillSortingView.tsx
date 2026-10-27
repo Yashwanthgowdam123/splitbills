@@ -43,6 +43,8 @@ interface BillSortingViewProps {
   onDeleteTransaction: (id: string) => Promise<void>;
   onClearAllTransactions: () => Promise<void>;
   onSaveBillRecord: (bill: UploadedBill) => Promise<void>;
+  isUnlocked: boolean;
+  onRequireUnlock: (action: () => void, description?: string) => void;
 }
 
 type SortField = 'date' | 'card' | 'amount' | 'person';
@@ -57,6 +59,8 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   onDeleteTransaction,
   onClearAllTransactions,
   onSaveBillRecord,
+  isUnlocked,
+  onRequireUnlock,
 }) => {
   // File upload state per card: cardId -> File
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
@@ -123,201 +127,211 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   };
 
   const handleSortClick = async (card: CreditCard, passwordOverride?: string) => {
-    const file = selectedFiles[card.id];
-    if (!file) {
-      setUploadError({ cardId: card.id, message: 'Please select a PDF statement file first.' });
-      return;
-    }
-
-    setProcessingCardId(card.id);
-    setUploadError(null);
-    setPasswordErrors((prev) => {
-      const copy = { ...prev };
-      delete copy[card.id];
-      return copy;
-    });
-
-    try {
-      const password = passwordOverride !== undefined ? passwordOverride : cardPasswords[card.id];
-      const analysis = await analyzePdfStatement(
-        file,
-        card.issuer,
-        `${card.issuer} ${card.card_name}`,
-        { password }
-      );
-
-      if (analysis.items.length === 0) {
-        setUploadError({
-          cardId: card.id,
-          message: 'No transactions could be recognized in this statement. Please verify it is a credit card statement PDF.',
-        });
+    onRequireUnlock(async () => {
+      const file = selectedFiles[card.id];
+      if (!file) {
+        setUploadError({ cardId: card.id, message: 'Please select a PDF statement file first.' });
         return;
       }
 
-      setReviewModalData({
-        card,
-        file,
-        analysis,
-        items: analysis.items,
+      setProcessingCardId(card.id);
+      setUploadError(null);
+      setPasswordErrors((prev) => {
+        const copy = { ...prev };
+        delete copy[card.id];
+        return copy;
       });
-    } catch (err: any) {
-      if (err instanceof PdfPasswordError || err?.name === 'PdfPasswordError') {
-        setPasswordErrors((prev) => ({
-          ...prev,
-          [card.id]: err.code || 'PASSWORD_REQUIRED',
-        }));
-      } else if (err?.code === 'SCANNED_PDF') {
-        setUploadError({
-          cardId: card.id,
-          message: err.message,
+
+      try {
+        const password = passwordOverride !== undefined ? passwordOverride : cardPasswords[card.id];
+        const analysis = await analyzePdfStatement(
+          file,
+          card.issuer,
+          `${card.issuer} ${card.card_name}`,
+          { password }
+        );
+
+        if (analysis.items.length === 0) {
+          setUploadError({
+            cardId: card.id,
+            message: 'No transactions could be recognized in this statement. Please verify it is a credit card statement PDF.',
+          });
+          return;
+        }
+
+        setReviewModalData({
+          card,
+          file,
+          analysis,
+          items: analysis.items,
         });
-      } else {
-        setUploadError({
-          cardId: card.id,
-          message: err.message || 'Failed to parse PDF statement.',
-        });
+      } catch (err: any) {
+        if (err instanceof PdfPasswordError || err?.name === 'PdfPasswordError') {
+          setPasswordErrors((prev) => ({
+            ...prev,
+            [card.id]: err.code || 'PASSWORD_REQUIRED',
+          }));
+        } else if (err?.code === 'SCANNED_PDF') {
+          setUploadError({
+            cardId: card.id,
+            message: err.message,
+          });
+        } else {
+          setUploadError({
+            cardId: card.id,
+            message: err.message || 'Failed to parse PDF statement.',
+          });
+        }
+      } finally {
+        setProcessingCardId(null);
       }
-    } finally {
-      setProcessingCardId(null);
-    }
+    }, 'Extracting debit transactions from PDF statements requires admin authorization.');
   };
 
   const handleCommitExtracted = async () => {
     if (!reviewModalData) return;
-    try {
-      const { card, file, items } = reviewModalData;
-      const selected = items.filter((i) => i.selected);
+    onRequireUnlock(async () => {
+      try {
+        const { card, file, items } = reviewModalData;
+        const selected = items.filter((i) => i.selected);
 
-      if (selected.length === 0) {
-        alert('Please select at least one transaction to import.');
-        return;
+        if (selected.length === 0) {
+          alert('Please select at least one transaction to import.');
+          return;
+        }
+
+        const billId = generateId();
+        const newTransactions = convertToTransactions(
+          items,
+          card.id,
+          `${card.issuer} ${card.card_name}`,
+          billId
+        );
+
+        if (newTransactions.length === 0) {
+          alert('Please select at least one transaction to import.');
+          return;
+        }
+
+        const totalDebits = newTransactions.reduce((acc, t) => acc + t.amount, 0);
+
+        const billRecord: UploadedBill = {
+          id: billId,
+          card_id: card.id,
+          card_name: `${card.issuer} ${card.card_name}`,
+          file_name: file.name,
+          file_size: file.size,
+          uploaded_at: new Date().toISOString(),
+          total_debits: totalDebits,
+          transaction_count: newTransactions.length,
+        };
+
+        await onSaveBillRecord(billRecord);
+        await onBatchAddTransactions(newTransactions);
+
+        // Clear file selection
+        setSelectedFiles((prev) => {
+          const updated = { ...prev };
+          delete updated[card.id];
+          return updated;
+        });
+
+        setReviewModalData(null);
+        triggerSaveToast(`${newTransactions.length} debit transactions added to combined table!`);
+      } catch (err: any) {
+        console.error('Error committing transactions:', err);
+        alert('Failed to import transactions: ' + (err?.message || String(err)));
       }
-
-      const billId = generateId();
-      const newTransactions = convertToTransactions(
-        items,
-        card.id,
-        `${card.issuer} ${card.card_name}`,
-        billId
-      );
-
-      if (newTransactions.length === 0) {
-        alert('Please select at least one transaction to import.');
-        return;
-      }
-
-      const totalDebits = newTransactions.reduce((acc, t) => acc + t.amount, 0);
-
-      const billRecord: UploadedBill = {
-        id: billId,
-        card_id: card.id,
-        card_name: `${card.issuer} ${card.card_name}`,
-        file_name: file.name,
-        file_size: file.size,
-        uploaded_at: new Date().toISOString(),
-        total_debits: totalDebits,
-        transaction_count: newTransactions.length,
-      };
-
-      await onSaveBillRecord(billRecord);
-      await onBatchAddTransactions(newTransactions);
-
-      // Clear file selection
-      setSelectedFiles((prev) => {
-        const updated = { ...prev };
-        delete updated[card.id];
-        return updated;
-      });
-
-      setReviewModalData(null);
-      triggerSaveToast(`${newTransactions.length} debit transactions added to combined table!`);
-    } catch (err: any) {
-      console.error('Error committing transactions:', err);
-      alert('Failed to import transactions: ' + (err?.message || String(err)));
-    }
+    }, 'Importing transactions to combined table requires admin authorization.');
   };
 
   const handleParsePastedText = () => {
     if (!reviewModalData && cards.length === 0) return;
-    const activeCard = reviewModalData?.card || cards[0];
+    onRequireUnlock(() => {
+      const activeCard = reviewModalData?.card || cards[0];
 
-    const lines = pastedText.split('\n').filter((l) => l.trim().length > 0);
-    const extracted = parseDebitTransactions(
-      lines,
-      activeCard.id,
-      `${activeCard.issuer} ${activeCard.card_name}`,
-      activeCard.issuer
-    );
+      const lines = pastedText.split('\n').filter((l) => l.trim().length > 0);
+      const extracted = parseDebitTransactions(
+        lines,
+        activeCard.id,
+        `${activeCard.issuer} ${activeCard.card_name}`,
+        activeCard.issuer
+      );
 
-    if (extracted.length === 0) {
-      alert('Could not detect any debit transactions with dates and amounts in the pasted text.');
-      return;
-    }
+      if (extracted.length === 0) {
+        alert('Could not detect any debit transactions with dates and amounts in the pasted text.');
+        return;
+      }
 
-    const analysis: StatementAnalysis = {
-      items: extracted,
-      metadata: { bankName: activeCard.issuer },
-      detectedBank: activeCard.issuer,
-      issuerMismatch: false,
-      summary: {},
-      reconciliation: {
-        parsedTotal: extracted.filter((i) => i.type === 'DR').reduce((a, b) => a + b.amount, 0),
-        matched: false,
-        notes: ['Pasted text mode'],
-      },
-      parseConfidence: 0.8,
-      diagnostics: { pages: 1, textItems: lines.length, tables: [], skipped: {}, notes: [] },
-    };
+      const analysis: StatementAnalysis = {
+        items: extracted,
+        metadata: { bankName: activeCard.issuer },
+        detectedBank: activeCard.issuer,
+        issuerMismatch: false,
+        summary: {},
+        reconciliation: {
+          parsedTotal: extracted.filter((i) => i.type === 'DR').reduce((a, b) => a + b.amount, 0),
+          matched: false,
+          notes: ['Pasted text mode'],
+        },
+        parseConfidence: 0.8,
+        diagnostics: { pages: 1, textItems: lines.length, tables: [], skipped: {}, notes: [] },
+      };
 
-    setReviewModalData({
-      card: activeCard,
-      file: new File([pastedText], 'pasted-statement.pdf', { type: 'application/pdf' }),
-      analysis,
-      items: extracted,
-    });
-    setPasteMode(false);
+      setReviewModalData({
+        card: activeCard,
+        file: new File([pastedText], 'pasted-statement.pdf', { type: 'application/pdf' }),
+        analysis,
+        items: extracted,
+      });
+      setPasteMode(false);
+    }, 'Parsing statement text requires admin authorization.');
   };
 
   const handleManualAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetCard = cards.find((c) => c.id === manualCardId) || cards[0];
-    if (!targetCard) return;
+    onRequireUnlock(async () => {
+      const targetCard = cards.find((c) => c.id === manualCardId) || cards[0];
+      if (!targetCard) return;
 
-    const amountNum = parseFloat(manualAmount.replace(/,/g, ''));
-    if (isNaN(amountNum) || amountNum <= 0) {
-      alert('Please enter a valid positive debit amount.');
-      return;
-    }
+      const amountNum = parseFloat(manualAmount.replace(/,/g, ''));
+      if (isNaN(amountNum) || amountNum <= 0) {
+        alert('Please enter a valid positive debit amount.');
+        return;
+      }
 
-    const assignedPerson = people.find((p) => p.id === manualCostTo);
+      const assignedPerson = people.find((p) => p.id === manualCostTo);
 
-    const newTx: Transaction = {
-      id: generateId(),
-      card_id: targetCard.id,
-      card_name: `${targetCard.issuer} ${targetCard.card_name}`,
-      date: manualDate.trim() || new Date().toLocaleDateString('en-GB'),
-      description: manualDesc.trim() || 'Manual Debit Expense',
-      amount: amountNum,
-      cost_to_person_id: assignedPerson ? assignedPerson.id : null,
-      cost_to_person_name: assignedPerson ? assignedPerson.name : null,
-      created_at: new Date().toISOString(),
-    };
+      const newTx: Transaction = {
+        id: generateId(),
+        card_id: targetCard.id,
+        card_name: `${targetCard.issuer} ${targetCard.card_name}`,
+        date: manualDate.trim() || new Date().toLocaleDateString('en-GB'),
+        description: manualDesc.trim() || 'Manual Debit Expense',
+        amount: amountNum,
+        cost_to_person_id: assignedPerson ? assignedPerson.id : null,
+        cost_to_person_name: assignedPerson ? assignedPerson.name : null,
+        created_at: new Date().toISOString(),
+      };
 
-    await onBatchAddTransactions([newTx]);
-    setIsAddManualModalOpen(false);
-    setManualDesc('');
-    setManualAmount('');
-    triggerSaveToast('Transaction added and persisted!');
+      await onBatchAddTransactions([newTx]);
+      setIsAddManualModalOpen(false);
+      setManualDesc('');
+      setManualAmount('');
+      triggerSaveToast('Transaction added and persisted!');
+    }, 'Adding manual transactions requires admin authorization.');
   };
 
   const handleAssignmentChange = async (txId: string, personId: string) => {
-    const person = people.find((p) => p.id === personId);
-    await onUpdateTransactionAssignment(
-      txId,
-      personId ? personId : null,
-      person ? person.name : null
-    );
-    triggerSaveToast('Assignment saved to database.');
+    onRequireUnlock(async () => {
+      const person = people.find((p) => p.id === personId);
+      await onUpdateTransactionAssignment(
+        txId,
+        personId ? personId : null,
+        person ? person.name : null
+      );
+      triggerSaveToast('Assignment saved to database.');
+    }, 'Assigning transaction split costs requires admin authorization.');
   };
 
   const triggerSaveToast = (msg: string) => {
@@ -558,19 +572,25 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
             <div className="flex items-center gap-2.5">
               <button
                 onClick={() => {
-                  setManualCardId(cards[0]?.id || '');
-                  setManualDate(new Date().toLocaleDateString('en-GB'));
-                  setIsAddManualModalOpen(true);
+                  onRequireUnlock(() => {
+                    setManualCardId(cards[0]?.id || '');
+                    setManualDate(new Date().toLocaleDateString('en-GB'));
+                    setIsAddManualModalOpen(true);
+                  }, 'Adding manual rows requires admin authorization.');
                 }}
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[14px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 transition-colors"
               >
                 <Plus className="w-4 h-4" />
-                <span>Add Row</span>
+                <span>Add Row {!isUnlocked && '🔒'}</span>
               </button>
 
               {transactions.length > 0 && (
                 <button
-                  onClick={() => setIsClearAllModalOpen(true)}
+                  onClick={() => {
+                    onRequireUnlock(() => {
+                      setIsClearAllModalOpen(true);
+                    }, 'Clearing all transactions requires admin authorization.');
+                  }}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[14px] font-medium text-rose-600 hover:bg-rose-50 border border-rose-200/80 transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -729,7 +749,11 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     </td>
                     <td className="py-3.5 px-4 text-right">
                       <button
-                        onClick={() => onDeleteTransaction(tx.id)}
+                        onClick={() => {
+                          onRequireUnlock(() => {
+                            onDeleteTransaction(tx.id);
+                          }, 'Deleting transactions requires admin authorization.');
+                        }}
                         className="p-1.5 text-slate-300 hover:text-rose-600 rounded-md transition-colors"
                         title="Delete transaction"
                       >
