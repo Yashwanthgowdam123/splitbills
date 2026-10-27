@@ -172,6 +172,10 @@ export default function App() {
           activeTab={activeTab}
           isSupabaseConnected={isSupabaseConnected}
           onQuickAction={handleHeaderQuickAction}
+          onSyncDatabase={async () => {
+            await syncAllLocalDataToSupabase();
+            await loadAllData();
+          }}
         />
 
         <main className="flex-1 pb-12">

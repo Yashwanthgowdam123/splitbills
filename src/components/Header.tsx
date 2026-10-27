@@ -1,18 +1,37 @@
-import React from 'react';
-import { Database, Plus, Upload, CheckCircle2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Database, Plus, Upload, CheckCircle2, RefreshCw, Check } from 'lucide-react';
 import { ActiveTab } from '../types';
 
 interface HeaderProps {
   activeTab: ActiveTab;
   isSupabaseConnected: boolean;
   onQuickAction?: () => void;
+  onSyncDatabase?: () => Promise<void>;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   isSupabaseConnected,
   onQuickAction,
+  onSyncDatabase,
 }) => {
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [justSynced, setJustSynced] = useState(false);
+
+  const handleSyncClick = async () => {
+    if (!onSyncDatabase || isSyncing) return;
+    try {
+      setIsSyncing(true);
+      await onSyncDatabase();
+      setJustSynced(true);
+      setTimeout(() => setJustSynced(false), 2500);
+    } catch (err) {
+      console.error('Database sync error:', err);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const getTabDetails = (tab: ActiveTab) => {
     switch (tab) {
       case 'dashboard':
@@ -64,7 +83,7 @@ export const Header: React.FC<HeaderProps> = ({
   const ActionIcon = details.buttonIcon;
 
   return (
-    <header className="h-16 px-8 border-b border-slate-200/80 bg-white flex items-center justify-between sticky top-0 z-10">
+    <header className="h-16 px-8 border-b border-slate-200/80 bg-white flex items-center justify-between sticky top-0 z-10 print:hidden">
       {/* Left: Breadcrumbs & Section Title */}
       <div className="flex items-center gap-2.5">
         <span className="text-[13px] font-medium text-slate-500">{details.breadcrumb}</span>
@@ -73,9 +92,32 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Right: Storage connection status & Action button */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
+        {/* Sync Data with DB Button */}
+        {onSyncDatabase && (
+          <button
+            onClick={handleSyncClick}
+            disabled={isSyncing}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors border ${
+              justSynced
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-slate-100/90 text-slate-700 hover:bg-slate-200/80 border-slate-200/80'
+            }`}
+            title="Sync all local data with Supabase Database"
+          >
+            {isSyncing ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-600" />
+            ) : justSynced ? (
+              <Check className="w-3.5 h-3.5 text-emerald-600" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+            )}
+            <span>{isSyncing ? 'Syncing...' : justSynced ? 'Database Synced!' : 'Sync Data'}</span>
+          </button>
+        )}
+
         {/* Storage status pill */}
-        <div className="flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium bg-slate-100/80 text-slate-600 border border-slate-200/60">
+        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-slate-100/80 text-slate-600 border border-slate-200/60">
           {isSupabaseConnected ? (
             <>
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />

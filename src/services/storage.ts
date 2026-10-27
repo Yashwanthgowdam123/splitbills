@@ -7,62 +7,8 @@ const BILLS_STORAGE_KEY = 'cardsplit_bills_data';
 const TRANSACTIONS_STORAGE_KEY = 'cardsplit_transactions_data';
 
 // Default initial data for personal credit card tracking
-const DEFAULT_CARDS: CreditCard[] = [
-  {
-    id: '11111111-1111-4111-8111-111111111111',
-    issuer: 'HDFC',
-    card_name: 'Millennia',
-    network: 'Visa',
-    bill_due_date: '11 Nov 2026',
-    statement_date: '20 Oct 2026',
-    last_4_digits: '4821',
-    created_at: new Date().toISOString(),
-  },
-  {
-    id: '22222222-2222-4222-8222-222222222222',
-    issuer: 'ICICI',
-    card_name: 'Coral',
-    network: 'MasterCard',
-    bill_due_date: '07 Nov 2026',
-    statement_date: '18 Oct 2026',
-    last_4_digits: '9012',
-    created_at: new Date().toISOString(),
-  },
-  {
-    id: '33333333-3333-4333-8333-333333333333',
-    issuer: 'Axis',
-    card_name: 'Ace',
-    network: 'Visa',
-    bill_due_date: '15 Nov 2026',
-    statement_date: '25 Oct 2026',
-    last_4_digits: '3340',
-    created_at: new Date().toISOString(),
-  },
-];
-
-const DEFAULT_PEOPLE: Person[] = [
-  {
-    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    name: 'Rahul Sharma',
-    phone: '+91 98765 43210',
-    notes: 'Roommate - Utility & groceries share',
-    created_at: new Date().toISOString(),
-  },
-  {
-    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-    name: 'Priya Patel',
-    phone: '+91 98123 45678',
-    notes: 'Colleague - Shared food deliveries & cab bills',
-    created_at: new Date().toISOString(),
-  },
-  {
-    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-    name: 'Amit Verma',
-    phone: '+91 99887 76655',
-    notes: 'Travel trip companion',
-    created_at: new Date().toISOString(),
-  },
-];
+const DEFAULT_CARDS: CreditCard[] = [];
+const DEFAULT_PEOPLE: Person[] = [];
 
 // Helper to generate UUID v4
 export function generateId(): string {
@@ -142,12 +88,7 @@ export async function fetchCards(): Promise<CreditCard[]> {
     }
   }
 
-  const local = getLocal<CreditCard[]>(CARDS_STORAGE_KEY, []);
-  if (local.length === 0) {
-    setLocal(CARDS_STORAGE_KEY, DEFAULT_CARDS);
-    return DEFAULT_CARDS;
-  }
-  return local;
+  return getLocal<CreditCard[]>(CARDS_STORAGE_KEY, []);
 }
 
 export async function saveCard(card: Omit<CreditCard, 'id' | 'created_at'> & { id?: string }): Promise<CreditCard> {
@@ -242,12 +183,7 @@ export async function fetchPeople(): Promise<Person[]> {
     }
   }
 
-  const local = getLocal<Person[]>(PEOPLE_STORAGE_KEY, []);
-  if (local.length === 0) {
-    setLocal(PEOPLE_STORAGE_KEY, DEFAULT_PEOPLE);
-    return DEFAULT_PEOPLE;
-  }
-  return local;
+  return getLocal<Person[]>(PEOPLE_STORAGE_KEY, []);
 }
 
 export async function savePerson(person: Omit<Person, 'id' | 'created_at'> & { id?: string }): Promise<Person> {
