@@ -162,11 +162,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
           <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-1">
             <div className="text-slate-500 font-medium text-[12px] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-slate-400" />
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
               <span>Database Endpoint</span>
             </div>
-            <div className="font-medium text-slate-800 truncate" title={config.url || 'Not configured'}>
-              {config.url || 'Configured via .env'}
+            <div className="font-medium text-slate-800">
+              {config.url ? 'Configured & Secured (.env)' : 'Not configured'}
             </div>
           </div>
 
