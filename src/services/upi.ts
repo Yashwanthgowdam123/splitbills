@@ -31,13 +31,16 @@ export function buildUpiUri(params: UpiPaymentParams): string {
 /**
  * Generate a crisp QR code PNG data URL for a UPI payment URI (works in UI & jsPDF)
  */
-export async function generateUpiQrDataUrl(params: UpiPaymentParams): Promise<string> {
+export async function generateUpiQrDataUrl(
+  params: UpiPaymentParams,
+  width = 240
+): Promise<string> {
   if (!params.upiId || !params.upiId.trim() || params.amount <= 0) {
     return '';
   }
   const uri = buildUpiUri(params);
   return QRCode.toDataURL(uri, {
-    width: 240,
+    width,
     margin: 1,
     color: {
       dark: '#0f172a',
@@ -45,6 +48,105 @@ export async function generateUpiQrDataUrl(params: UpiPaymentParams): Promise<st
     },
     errorCorrectionLevel: 'M',
   });
+}
+
+/**
+ * Download high-resolution UPI Payment QR Code PNG image with amount and payee details
+ */
+export async function downloadUpiQrPng(
+  params: UpiPaymentParams,
+  label = 'Payment'
+): Promise<void> {
+  const highResQr = await generateUpiQrDataUrl(params, 640);
+  if (!highResQr) return;
+
+  try {
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = reject;
+        img.src = highResQr;
+      });
+
+      const width = 640;
+      const height = 820;
+      canvas.width = width;
+      canvas.height = height;
+
+      if (ctx) {
+        // White rounded card background
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+
+        // Header Title
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 30px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('SplitBills UPI Payment', width / 2, 54);
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = '18px sans-serif';
+        const payeeText = params.payeeName ? `${params.payeeName} (${params.upiId})` : params.upiId;
+        ctx.fillText(payeeText, width / 2, 88);
+
+        // QR Code
+        ctx.drawImage(img, 60, 110, 520, 520);
+
+        // Amount Box
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2;
+        if (typeof (ctx as any).roundRect === 'function') {
+          ctx.beginPath();
+          (ctx as any).roundRect(50, 650, 540, 130, 16);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillRect(50, 650, 540, 130);
+          ctx.strokeRect(50, 650, 540, 130);
+        }
+
+        ctx.fillStyle = '#475569';
+        ctx.font = '18px sans-serif';
+        ctx.fillText(label, width / 2, 692);
+
+        ctx.fillStyle = '#1d4ed8';
+        ctx.font = 'bold 36px sans-serif';
+        const formattedAmt = new Intl.NumberFormat('en-IN', {
+          style: 'currency',
+          currency: 'INR',
+          maximumFractionDigits: 2,
+        }).format(params.amount);
+        ctx.fillText(formattedAmt, width / 2, 744);
+
+        const cardDataUrl = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = cardDataUrl;
+        const cleanName = label.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 25);
+        a.download = `UPI_QR_${cleanName}_INR_${Math.round(params.amount)}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        return;
+      }
+    }
+  } catch (err) {
+    console.warn('Canvas export notice, using direct QR image:', err);
+  }
+
+  // Fallback direct download
+  const a = document.createElement('a');
+  a.href = highResQr;
+  const cleanName = label.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 25);
+  a.download = `UPI_QR_${cleanName}.png`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
 }
 
 const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];

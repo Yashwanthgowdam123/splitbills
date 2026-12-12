@@ -30,6 +30,7 @@ import {
   generatePersonSharePdf,
 } from '../services/pdfGenerator';
 import { buildUpiUri, generateUpiQrDataUrl } from '../services/upi';
+import { UpiQrCard } from './UpiQrCard';
 
 interface UserPortalViewProps {
   initialToken?: string;
@@ -610,20 +611,12 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   </div>
                 </div>
 
-                {qrDataUrl && activeQrPayment && (
-                  <div className="shrink-0 flex flex-col items-center p-4 bg-slate-50 border border-slate-200 rounded-xl w-52">
-                    <img
-                      src={qrDataUrl}
-                      alt="UPI Payment QR"
-                      className="w-36 h-36 rounded-lg bg-white p-1 border border-slate-200"
-                    />
-                    <div className="text-[12px] font-semibold text-slate-900 mt-2 text-center truncate w-full">
-                      {activeQrPayment.label}
-                    </div>
-                    <div className="text-[16px] font-bold text-blue-700 tabular-nums">
-                      {formatCurrency(activeQrPayment.amount)}
-                    </div>
-                  </div>
+                {qrDataUrl && activeQrPayment && portalData && (
+                  <UpiQrCard
+                    qrDataUrl={qrDataUrl}
+                    activeQrPayment={activeQrPayment}
+                    upiConfig={portalData.upiConfig}
+                  />
                 )}
               </div>
             )}

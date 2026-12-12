@@ -1135,15 +1135,53 @@ async function sendAndLogEmail(params: {
   if (apiKey && params.recipientEmail) {
     try {
       const resend = new Resend(apiKey);
-      const result = await resend.emails.send({
+      let result = await resend.emails.send({
         from: fromEmail,
         to: [params.recipientEmail],
         subject: params.subject,
         html: params.html,
       });
+
+      // Auto-retry subdomain variation if Resend reports unauthorized domain
+      // (e.g. user set otp@yashwanthgowdam.in but verified mailer.yashwanthgowdam.in in Resend, or vice versa)
+      if (
+        result.error &&
+        typeof result.error.message === 'string' &&
+        result.error.message.toLowerCase().includes('not authorized to send emails from')
+      ) {
+        const addrMatch = fromEmail.match(/<([^>]+)>/) || [null, fromEmail.trim()];
+        const rawEmail = (addrMatch[1] || '').trim();
+        const atIdx = rawEmail.indexOf('@');
+        if (atIdx > 0) {
+          const domain = rawEmail.slice(atIdx + 1);
+          const candidateFrom = domain.startsWith('mailer.')
+            ? fromEmail.replace('@mailer.', '@')
+            : fromEmail.replace('@' + domain, '@mailer.' + domain);
+
+          if (candidateFrom && candidateFrom !== fromEmail) {
+            try {
+              const retryResult = await resend.emails.send({
+                from: candidateFrom,
+                to: [params.recipientEmail],
+                subject: params.subject,
+                html: params.html,
+              });
+              if (!retryResult.error) {
+                result = retryResult;
+              }
+            } catch {}
+          }
+        }
+      }
+
       if (result.error) {
         deliveryStatus = 'failed';
-        errorMessage = result.error.message;
+        const rawMsg = result.error.message;
+        if (rawMsg.toLowerCase().includes('not authorized to send emails from')) {
+          errorMessage = `${rawMsg}. In Resend, verify that your API Key has Full Access and that OTP_Mailer matches your exact verified domain (e.g. use @mailer.yashwanthgowdam.in instead of @yashwanthgowdam.in).`;
+        } else {
+          errorMessage = rawMsg;
+        }
       } else {
         deliveryStatus = 'sent';
         providerId = result.data?.id;
