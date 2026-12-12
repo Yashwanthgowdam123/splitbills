@@ -1,169 +1,380 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { DashboardView } from './components/DashboardView';
 import { CreditCardsView } from './components/CreditCardsView';
+import { MonthlyRecordsView } from './components/MonthlyRecordsView';
 import { PeopleView } from './components/PeopleView';
 import { BillSortingView } from './components/BillSortingView';
 import { MyShareView } from './components/MyShareView';
+import { AlertsActivityView } from './components/AlertsActivityView';
 import { SettingsView } from './components/SettingsView';
-import { AdminLockModal } from './components/AdminLockModal';
 import { InstructionsModal } from './components/InstructionsModal';
-import { ActiveTab, CreditCard, Person, Transaction, UploadedBill } from './types';
+import { UserPortalView } from './components/UserPortalView';
+import { LoginView } from './components/LoginView';
 import {
-  fetchCards,
+  ActiveTab,
+  AppSettings,
+  CreditCard,
+  LoginLog,
+  NotificationLog,
+  PaymentRequest,
+  Person,
+  PortalSession,
+  Transaction,
+  UploadedBill,
+} from './types';
+import {
+  fetchWorkspaceState,
   saveCard,
   deleteCard,
-  fetchPeople,
   savePerson,
   deletePerson,
-  fetchTransactions,
   saveTransactionsBatch,
   updateTransactionAssignment,
   deleteTransaction,
   clearAllTransactions,
-  fetchUploadedBills,
   saveUploadedBill,
-  syncAllLocalDataToSupabase,
+  saveAppSettingsToDb,
+  getDefaultAppSettings,
+  recheckSupabaseConnection,
+  saveSupabaseOverrideConfig,
+  WorkspaceState,
 } from './services/storage';
-import { getSupabaseClient, testSupabaseConnection, getSavedSupabaseConfig } from './services/supabase';
+import {
+  restoreAuthSession,
+  pingAuthSession,
+  logoutAuthSession,
+} from './services/adminLock';
+
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const VALID_TABS: ActiveTab[] = [
+  'dashboard',
+  'cards',
+  'monthly',
+  'people',
+  'sorting',
+  'share',
+  'alerts',
+  'settings',
+];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  // Detect Member Portal deep link (?portal_token=...&email=...) on initial load
+  const [initialPortalParams] = useState(() => {
+    if (typeof window === 'undefined') return { isPortal: false, token: '', email: '' };
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('portal_token') || '';
+    const email = params.get('email') || '';
+    const portalFlag = params.get('portal') === '1';
+    if (token || portalFlag) {
+      window.history.replaceState({}, '', window.location.pathname);
+      return { isPortal: true, token, email };
+    }
+    return { isPortal: false, token: '', email: '' };
+  });
+
+  // Auth Sessions (kept in React memory, restored across refresh via HttpOnly server cookie)
+  const [isRestoringSession, setIsRestoringSession] = useState(!initialPortalParams.token);
+  const [sessionNotice, setSessionNotice] = useState<string>('');
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminEmail, setAdminEmail] = useState<string>('');
+  const adminTokenRef = useRef<string | null>(null);
+  const [portalSession, setPortalSession] = useState<PortalSession | null>(null);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const lastPingAtRef = useRef<number>(Date.now());
+
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(() => {
+    if (typeof window === 'undefined') return 'dashboard';
+    const saved = sessionStorage.getItem('splitbills_active_tab') as ActiveTab | null;
+    return saved && VALID_TABS.includes(saved) ? saved : 'dashboard';
+  });
+
+  const setActiveTab = useCallback((tab: ActiveTab) => {
+    setActiveTabState(tab);
+    try {
+      sessionStorage.setItem('splitbills_active_tab', tab);
+    } catch {}
+  }, []);
+
+  const [selectedSharePersonId, setSelectedSharePersonId] = useState<string | undefined>(undefined);
+
   const [cards, setCards] = useState<CreditCard[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [uploadedBills, setUploadedBills] = useState<UploadedBill[]>([]);
-  const [isSupabaseConnected, setIsSupabaseConnected] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
+  const [loginLogs, setLoginLogs] = useState<LoginLog[]>([]);
+  const [notificationLogs, setNotificationLogs] = useState<NotificationLog[]>([]);
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => getDefaultAppSettings());
+  const [resendConfigured, setResendConfigured] = useState(false);
 
-  // Instructions Modal state (Auto-shows on every new session)
+  const [isSupabaseConnected, setIsSupabaseConnected] = useState(false);
+  const [supabaseHostHint, setSupabaseHostHint] = useState('');
+  const [supabaseDiagnostic, setSupabaseDiagnostic] = useState('');
+  const [dbHealthy, setDbHealthy] = useState(true);
+  const [dbErrors, setDbErrors] = useState<string[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+
+  // Instructions Modal state (Shows once per Admin sign-in session)
   const [isInstructionsOpen, setIsInstructionsOpen] = useState(false);
 
   useEffect(() => {
-    const hasSeenInSession = sessionStorage.getItem('cardsplit_session_seen_instructions');
+    if (!adminToken) return;
+    const hasSeenInSession = sessionStorage.getItem('splitbills_session_seen_instructions');
     if (!hasSeenInSession) {
       setIsInstructionsOpen(true);
     }
-  }, []);
+  }, [adminToken]);
 
   const handleCloseInstructions = () => {
-    sessionStorage.setItem('cardsplit_session_seen_instructions', 'true');
+    sessionStorage.setItem('splitbills_session_seen_instructions', 'true');
     setIsInstructionsOpen(false);
   };
 
-  // Admin lock state
-  const [isUnlocked, setIsUnlocked] = useState(false);
-  const [isLockModalOpen, setIsLockModalOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
-  const [lockModalDescription, setLockModalDescription] = useState<string>('');
-
-  const requireUnlock = useCallback((action: () => void, description?: string) => {
-    if (isUnlocked) {
-      action();
-    } else {
-      setPendingAction(() => action);
-      if (description) {
-        setLockModalDescription(description);
-      } else {
-        setLockModalDescription('This action requires master admin authorization.');
-      }
-      setIsLockModalOpen(true);
-    }
-  }, [isUnlocked]);
-
-  const handleToggleLock = () => {
-    if (isUnlocked) {
-      setIsUnlocked(false);
-    } else {
-      setLockModalDescription('Enter master admin password to allow adding, editing, deleting, or importing data.');
-      setIsLockModalOpen(true);
-    }
-  };
-
-  const handleLockSuccess = () => {
-    setIsUnlocked(true);
-    if (pendingAction) {
-      pendingAction();
-      setPendingAction(null);
-    }
-  };
-
-  // Load all data
-  const loadAllData = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      // Check supabase status and sync local data if connected
-      const config = getSavedSupabaseConfig();
-      if (config.url && config.anonKey) {
-        const client = getSupabaseClient();
-        if (client) {
-          const test = await testSupabaseConnection(config.url, config.anonKey);
-          setIsSupabaseConnected(test.success);
-          if (test.success) {
-            await syncAllLocalDataToSupabase();
-          }
-        }
-      } else {
-        setIsSupabaseConnected(false);
-      }
-
-      const [cardsData, peopleData, txsData, billsData] = await Promise.all([
-        fetchCards(),
-        fetchPeople(),
-        fetchTransactions(),
-        fetchUploadedBills(),
-      ]);
-      setCards(cardsData);
-      setPeople(peopleData);
-      setTransactions(txsData);
-      setUploadedBills(billsData);
-    } catch (err) {
-      console.error('Failed to load application data:', err);
-    } finally {
-      setIsLoading(false);
-    }
+  const applyWorkspaceState = useCallback((state: WorkspaceState) => {
+    setCards(state.cards);
+    setPeople(state.people);
+    setUploadedBills(state.bills);
+    setTransactions(state.transactions);
+    setPaymentRequests(state.paymentRequests);
+    setLoginLogs(state.loginLogs);
+    setNotificationLogs(state.notificationLogs);
+    setAppSettings(state.settings);
+    setIsSupabaseConnected(state.supabaseConfigured);
+    setSupabaseHostHint(state.supabaseHostHint || '');
+    setSupabaseDiagnostic(state.supabaseDiagnostic || '');
+    setDbHealthy(state.dbHealthy);
+    setDbErrors(state.dbErrors || []);
   }, []);
 
-  useEffect(() => {
-    loadAllData();
-  }, [loadAllData]);
+  const clearSessionState = useCallback((reason?: string) => {
+    const activeTok = adminTokenRef.current;
+    logoutAuthSession(activeTok);
+    adminTokenRef.current = null;
+    setAdminToken(null);
+    setAdminEmail('');
+    setPortalSession(null);
+    setCards([]);
+    setPeople([]);
+    setTransactions([]);
+    setUploadedBills([]);
+    setPaymentRequests([]);
+    setLoginLogs([]);
+    setNotificationLogs([]);
+    if (reason === 'idle_timeout') {
+      setSessionNotice('Your session expired after 10 minutes of inactivity. Please sign in again.');
+    } else {
+      setSessionNotice('');
+    }
+    try {
+      sessionStorage.removeItem('splitbills_active_tab');
+    } catch {}
+  }, []);
 
-  // Credit Card Handlers
+  // Live DB read (no localStorage cache, no manual sync)
+  const refreshWorkspace = useCallback(
+    async (showSpinner = false, tokenOverride?: string | null, isBackgroundPoll = false) => {
+      const token = tokenOverride ?? adminTokenRef.current;
+      if (!token) return;
+      try {
+        if (showSpinner) setIsLoading(true);
+        const state = await fetchWorkspaceState(token, isBackgroundPoll);
+        applyWorkspaceState(state);
+      } catch (err: any) {
+        if (err?.status === 401 || err?.status === 403) {
+          clearSessionState(err?.reason || (err?.status === 401 ? 'idle_timeout' : undefined));
+          return;
+        }
+        console.error('Live DB workspace fetch error:', err);
+      } finally {
+        if (showSpinner) setIsLoading(false);
+      }
+    },
+    [applyWorkspaceState, clearSessionState]
+  );
+
+  const loadAllData = useCallback(async (tokenOverride?: string | null) => {
+    fetch('/api/health', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((health) => {
+        if (health) setResendConfigured(Boolean(health.resendConfigured));
+      })
+      .catch(() => {});
+    await refreshWorkspace(true, tokenOverride, false);
+  }, [refreshWorkspace]);
+
+  // Restore session across page refresh via HttpOnly cookie
+  useEffect(() => {
+    if (initialPortalParams.token) {
+      setIsRestoringSession(false);
+      return;
+    }
+    let cancelled = false;
+    restoreAuthSession()
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.authenticated && res.role === 'admin' && res.token) {
+          lastActivityAtRef.current = Date.now();
+          lastPingAtRef.current = Date.now();
+          adminTokenRef.current = res.token;
+          setAdminToken(res.token);
+          setAdminEmail(res.email || '');
+          setPortalSession(null);
+          setSessionNotice('');
+          await loadAllData(res.token);
+        } else if (res.authenticated && res.role === 'user' && res.token && res.user) {
+          lastActivityAtRef.current = Date.now();
+          lastPingAtRef.current = Date.now();
+          adminTokenRef.current = null;
+          setAdminToken(null);
+          setPortalSession({
+            token: res.token,
+            role: 'user',
+            personId: res.user.personId,
+            name: res.user.name,
+            email: res.user.email,
+          });
+          setSessionNotice('');
+        } else if (res.reason === 'idle_timeout') {
+          setSessionNotice('Your session expired after 10 minutes of inactivity. Please sign in again.');
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsRestoringSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialPortalParams.token, loadAllData]);
+
+  const handleAdminLoginSuccess = async (token: string, email: string) => {
+    lastActivityAtRef.current = Date.now();
+    lastPingAtRef.current = Date.now();
+    setSessionNotice('');
+    adminTokenRef.current = token;
+    setAdminToken(token);
+    setAdminEmail(email);
+    setPortalSession(null);
+
+    await loadAllData(token);
+
+    // Ensure admin_email is persisted in DB settings if not already stored
+    try {
+      const state = await fetchWorkspaceState(token);
+      if (email && !state.settings.admin_email) {
+        const saved = await saveAppSettingsToDb({ ...state.settings, admin_email: email }, token);
+        setAppSettings(saved);
+      }
+    } catch {}
+  };
+
+  const handleAdminLogout = useCallback(() => {
+    clearSessionState();
+    setActiveTab('dashboard');
+  }, [clearSessionState, setActiveTab]);
+
+  // Real user activity monitor & 10-minute idle expiration (client + server synced)
+  useEffect(() => {
+    const activeSessionToken = adminToken || portalSession?.token || null;
+    if (!activeSessionToken) return;
+
+    lastActivityAtRef.current = Date.now();
+    lastPingAtRef.current = Date.now();
+
+    const handleUserActivity = () => {
+      const now = Date.now();
+      if (now - lastActivityAtRef.current >= IDLE_TIMEOUT_MS) {
+        clearSessionState('idle_timeout');
+        return;
+      }
+      lastActivityAtRef.current = now;
+      if (now - lastPingAtRef.current >= 30_000) {
+        lastPingAtRef.current = now;
+        pingAuthSession(activeSessionToken).then((res) => {
+          if (!res.ok) {
+            clearSessionState(res.reason || 'idle_timeout');
+          }
+        });
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        if (Date.now() - lastActivityAtRef.current >= IDLE_TIMEOUT_MS) {
+          clearSessionState('idle_timeout');
+        } else {
+          pingAuthSession(activeSessionToken).then((res) => {
+            if (!res.ok) clearSessionState(res.reason || 'idle_timeout');
+          });
+        }
+      }
+    };
+
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll', 'pointerdown'];
+    events.forEach((evt) => window.addEventListener(evt, handleUserActivity, { passive: true }));
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    const idleCheckTimer = setInterval(() => {
+      if (Date.now() - lastActivityAtRef.current >= IDLE_TIMEOUT_MS) {
+        clearSessionState('idle_timeout');
+      }
+    }, 10_000);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, handleUserActivity));
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      clearInterval(idleCheckTimer);
+    };
+  }, [adminToken, portalSession, clearSessionState]);
+
+  // Background live DB polling for Member Mark Paid alerts & updates (does NOT reset idle timer)
+  useEffect(() => {
+    if (!adminToken || portalSession) return;
+    const interval = setInterval(() => {
+      refreshWorkspace(false, undefined, true);
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [adminToken, portalSession, refreshWorkspace]);
+
+  // Credit Card Handlers (Live DB Write -> Refresh)
   const handleSaveCard = async (cardData: Omit<CreditCard, 'id' | 'created_at'> & { id?: string }) => {
-    await saveCard(cardData);
-    const updated = await fetchCards();
-    setCards(updated);
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await saveCard(cardData, token);
+    await refreshWorkspace(false, token);
   };
 
   const handleDeleteCard = async (cardId: string) => {
-    await deleteCard(cardId);
-    const updated = await fetchCards();
-    setCards(updated);
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await deleteCard(cardId, token);
+    await refreshWorkspace(false, token);
   };
 
-  // People Handlers
+  // People Handlers (Live DB Write -> Refresh)
   const handleSavePerson = async (personData: Omit<Person, 'id' | 'created_at'> & { id?: string }) => {
-    await savePerson(personData);
-    const updated = await fetchPeople();
-    setPeople(updated);
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await savePerson(personData, token);
+    await refreshWorkspace(false, token);
   };
 
   const handleDeletePerson = async (personId: string) => {
-    await deletePerson(personId);
-    const [updatedPeople, updatedTxs] = await Promise.all([
-      fetchPeople(),
-      fetchTransactions(),
-    ]);
-    setPeople(updatedPeople);
-    setTransactions(updatedTxs);
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await deletePerson(personId, token);
+    await refreshWorkspace(false, token);
   };
 
-  // Transaction Handlers
+  // Transaction Handlers (Live DB Write -> Refresh)
   const handleBatchAddTransactions = async (newTxs: Transaction[]) => {
-    await saveTransactionsBatch(newTxs);
-    const updated = await fetchTransactions();
-    setTransactions(updated);
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await saveTransactionsBatch(newTxs, token);
+    await refreshWorkspace(false, token);
   };
 
   const handleUpdateAssignment = async (
@@ -171,8 +382,9 @@ export default function App() {
     personId: string | null,
     personName: string | null
   ) => {
-    await updateTransactionAssignment(txId, personId, personName);
-    // Optimistic local update
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    // Optimistic UI update while persisting directly to DB
     setTransactions((prev) =>
       prev.map((t) =>
         t.id === txId
@@ -180,55 +392,294 @@ export default function App() {
           : t
       )
     );
+    try {
+      await updateTransactionAssignment(txId, personId, personName, token);
+    } catch (err) {
+      await refreshWorkspace(false, token);
+      alert((err as Error)?.message || 'Failed to save assignment to database.');
+    }
   };
 
   const handleDeleteTransaction = async (txId: string) => {
-    await deleteTransaction(txId);
-    setTransactions((prev) => prev.filter((t) => t.id !== txId));
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await deleteTransaction(txId, token);
+    await refreshWorkspace(false, token);
   };
 
   const handleClearAllTransactions = async () => {
-    await clearAllTransactions();
-    setTransactions([]);
-    setUploadedBills([]);
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await clearAllTransactions(token);
+    await refreshWorkspace(false, token);
   };
 
   const handleSaveBillRecord = async (bill: UploadedBill) => {
-    await saveUploadedBill(bill);
-    const updated = await fetchUploadedBills();
-    setUploadedBills(updated);
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await saveUploadedBill(bill, token);
+    await refreshWorkspace(false, token);
   };
 
+  // Settings Handler (Live DB Write)
+  const handleSaveAppSettings = async (settings: AppSettings) => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    const saved = await saveAppSettingsToDb(settings, token);
+    setAppSettings(saved);
+    await refreshWorkspace(false, token);
+  };
+
+  const handleRecheckSupabase = async () => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    const res = await recheckSupabaseConnection(token);
+    applyWorkspaceState(res.state);
+  };
+
+  const handleSaveSupabaseOverride = async (params: {
+    url: string;
+    anonKey: string;
+    storageBucket?: string;
+  }) => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    const res = await saveSupabaseOverrideConfig(params, token);
+    applyWorkspaceState(res.state);
+  };
+
+  // Email Invite Handler
+  const handleSendInvite = async (person: Person) => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+
+    const res = await fetch('/api/admin/send-invite', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'SplitBills',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        personId: person.id,
+        personName: person.name,
+        personEmail: person.email,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to send invite.');
+    }
+    await refreshWorkspace(false, token);
+    return data;
+  };
+
+  // Direct Mark Paid Handler
+  const handleDirectMarkPaid = async (params: {
+    personId: string;
+    cardId?: string;
+    statementMonth?: string;
+    targetStatus: 'paid' | 'pending';
+  }) => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+
+    const res = await fetch('/api/admin/direct-mark-paid', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'SplitBills',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(params),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Failed to update payment status.');
+      return;
+    }
+    await refreshWorkspace(false, token);
+  };
+
+  // Approve / Reject Payment Request Handlers
+  const handleApproveRequest = async (requestId: string) => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    const res = await fetch(`/api/admin/payment-requests/${encodeURIComponent(requestId)}/approve`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Requested-With': 'SplitBills',
+      },
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Failed to approve request.');
+      return;
+    }
+    await refreshWorkspace(false, token);
+  };
+
+  const handleRejectRequest = async (requestId: string, reason: string) => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    const res = await fetch(`/api/admin/payment-requests/${encodeURIComponent(requestId)}/reject`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'SplitBills',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ reason }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Failed to reject request.');
+      return;
+    }
+    await refreshWorkspace(false, token);
+  };
+
+  const handleMarkNotificationsRead = async () => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    await fetch('/api/admin/notifications/mark-read', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Requested-With': 'SplitBills',
+      },
+    });
+    setNotificationLogs((prev) => prev.map((n) => ({ ...n, is_read: true })));
+  };
+
+  // =========================================================
+  // ROUTE 0: RESTORING COOKIE SESSION ON PAGE REFRESH
+  // =========================================================
+  if (isRestoringSession) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4 text-slate-600 text-[13px]">
+        <div className="w-6 h-6 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin mb-3" />
+        <span>Restoring your SplitBills session...</span>
+      </div>
+    );
+  }
+
+  // =========================================================
+  // ROUTE 1: SCOPED MEMBER PORTAL WHEN LOGGED IN AS USER
+  // =========================================================
+  if (portalSession) {
+    return (
+      <UserPortalView
+        initialToken={initialPortalParams.token}
+        initialEmail={initialPortalParams.email}
+        portalSession={portalSession}
+        onLoginSuccess={(session) => {
+          lastActivityAtRef.current = Date.now();
+          lastPingAtRef.current = Date.now();
+          setSessionNotice('');
+          setPortalSession(session);
+        }}
+        onLogout={(reason) => {
+          clearSessionState(reason);
+        }}
+        onBackToAdmin={() => {
+          clearSessionState();
+        }}
+        onPaymentUpdated={() => {
+          refreshWorkspace(false);
+        }}
+      />
+    );
+  }
+
+  // =========================================================
+  // ROUTE 2: UNIFIED LOGIN SCREEN (ADMIN MFA OR MEMBER OTP)
+  // =========================================================
+  if (!adminToken) {
+    return (
+      <LoginView
+        initialMode={initialPortalParams.isPortal ? 'member' : 'admin'}
+        initialPortalToken={initialPortalParams.token}
+        initialPortalIdentifier={initialPortalParams.email}
+        defaultAdminEmail={appSettings.admin_email}
+        sessionNotice={sessionNotice}
+        onAdminLoginSuccess={handleAdminLoginSuccess}
+        onUserLoginSuccess={(session) => {
+          lastActivityAtRef.current = Date.now();
+          lastPingAtRef.current = Date.now();
+          setSessionNotice('');
+          setPortalSession(session);
+        }}
+      />
+    );
+  }
+
+  const pendingAlertsCount = paymentRequests.filter((r) => r.status === 'pending_approval').length;
+  const isConnectionIssue =
+    supabaseDiagnostic === 'ENOTFOUND' ||
+    dbErrors.some((e) => /ENOTFOUND|Cannot reach Supabase/i.test(e));
+
+  // =========================================================
+  // ROUTE 3: ADMIN WORKSPACE (UN-SCROLLABLE LEFT SIDEBAR)
+  // =========================================================
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900 font-sans antialiased">
-      {/* Left Sidebar */}
+    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900 font-sans antialiased">
+      {/* Fixed Left Sidebar (Un-scrollable) */}
       <Sidebar
         activeTab={activeTab}
         onTabChange={setActiveTab}
         cardsCount={cards.length}
         peopleCount={people.length}
         transactionsCount={transactions.length}
+        pendingAlertsCount={pendingAlertsCount}
+        adminEmail={adminEmail || appSettings.admin_email}
+        onLogout={handleAdminLogout}
       />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      {/* Right Main Content Pane (Independently Scrollable) */}
+      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
         <Header
           activeTab={activeTab}
           isSupabaseConnected={isSupabaseConnected}
-          isUnlocked={isUnlocked}
-          onToggleLock={handleToggleLock}
-          onSyncDatabase={async () => {
-            await syncAllLocalDataToSupabase();
-            await loadAllData();
-          }}
+          dbHealthy={dbHealthy}
+          pendingAlertsCount={pendingAlertsCount}
+          adminEmail={adminEmail || appSettings.admin_email}
+          onLogout={handleAdminLogout}
+          onNavigateAlerts={() => setActiveTab('alerts')}
+          onNavigateSettings={() => setActiveTab('settings')}
           onOpenInstructions={() => setIsInstructionsOpen(true)}
         />
+
+        {isSupabaseConnected && !dbHealthy && dbErrors.length > 0 && activeTab !== 'settings' && (
+          <div className="mx-8 mt-6 p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-4 text-[12px] text-amber-900">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              <span className="truncate">
+                {isConnectionIssue
+                  ? `Supabase connection issue (${dbErrors[0]}). Open Settings to verify or connect your URL.`
+                  : `Database schema update required (${dbErrors[0]}). Open Settings to copy the SQL schema.`}
+              </span>
+            </div>
+            <button
+              onClick={() => setActiveTab('settings')}
+              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-medium rounded-lg shrink-0 transition-colors"
+            >
+              Open Settings
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 pb-12">
           {isLoading ? (
             <div className="p-12 text-center text-[13px] font-normal text-slate-500">
               <div className="w-5 h-5 border-2 border-slate-300 border-t-slate-800 rounded-full animate-spin mx-auto mb-3" />
-              <span>Loading CardSplit repository...</span>
+              <span>Loading live database workspace...</span>
             </div>
           ) : (
             <>
@@ -238,7 +689,9 @@ export default function App() {
                   people={people}
                   transactions={transactions}
                   uploadedBills={uploadedBills}
+                  paymentRequests={paymentRequests}
                   onNavigateTab={setActiveTab}
+                  onSelectPersonForShare={(pid) => setSelectedSharePersonId(pid)}
                 />
               )}
 
@@ -247,8 +700,16 @@ export default function App() {
                   cards={cards}
                   onSaveCard={handleSaveCard}
                   onDeleteCard={handleDeleteCard}
-                  isUnlocked={isUnlocked}
-                  onRequireUnlock={requireUnlock}
+                />
+              )}
+
+              {activeTab === 'monthly' && (
+                <MonthlyRecordsView
+                  cards={cards}
+                  people={people}
+                  transactions={transactions}
+                  uploadedBills={uploadedBills}
+                  onDirectMarkPaid={handleDirectMarkPaid}
                 />
               )}
 
@@ -258,8 +719,8 @@ export default function App() {
                   transactions={transactions}
                   onSavePerson={handleSavePerson}
                   onDeletePerson={handleDeletePerson}
-                  isUnlocked={isUnlocked}
-                  onRequireUnlock={requireUnlock}
+                  onSendInvite={handleSendInvite}
+                  onDirectMarkPaid={handleDirectMarkPaid}
                 />
               )}
 
@@ -273,8 +734,7 @@ export default function App() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onClearAllTransactions={handleClearAllTransactions}
                   onSaveBillRecord={handleSaveBillRecord}
-                  isUnlocked={isUnlocked}
-                  onRequireUnlock={requireUnlock}
+                  adminToken={adminToken}
                 />
               )}
 
@@ -283,34 +743,50 @@ export default function App() {
                   cards={cards}
                   people={people}
                   transactions={transactions}
+                  appSettings={appSettings}
+                  initialPersonId={selectedSharePersonId}
+                  onDirectMarkPaid={handleDirectMarkPaid}
+                  onNavigateSettings={() => setActiveTab('settings')}
+                />
+              )}
+
+              {activeTab === 'alerts' && (
+                <AlertsActivityView
+                  paymentRequests={paymentRequests}
+                  loginLogs={loginLogs}
+                  notificationLogs={notificationLogs}
+                  people={people}
+                  cards={cards}
+                  onApproveRequest={handleApproveRequest}
+                  onRejectRequest={handleRejectRequest}
+                  onDirectMarkPaid={handleDirectMarkPaid}
+                  onMarkNotificationsRead={handleMarkNotificationsRead}
+                  onRefreshActivity={async () => {
+                    await refreshWorkspace(false);
+                  }}
                 />
               )}
 
               {activeTab === 'settings' && (
                 <SettingsView
-                  onRefreshAllData={loadAllData}
+                  onRefreshAllData={() => loadAllData()}
                   isSupabaseConnected={isSupabaseConnected}
-                  setIsSupabaseConnected={setIsSupabaseConnected}
-                  isUnlocked={isUnlocked}
-                  onRequireUnlock={requireUnlock}
-                  onToggleLock={handleToggleLock}
+                  dbHealthy={dbHealthy}
+                  dbErrors={dbErrors}
+                  supabaseHostHint={supabaseHostHint}
+                  supabaseDiagnostic={supabaseDiagnostic}
+                  onRecheckSupabase={handleRecheckSupabase}
+                  onSaveSupabaseOverride={handleSaveSupabaseOverride}
+                  appSettings={appSettings}
+                  onSaveAppSettings={handleSaveAppSettings}
+                  resendConfigured={resendConfigured}
+                  adminToken={adminToken}
                 />
               )}
             </>
           )}
         </main>
       </div>
-
-      {/* Admin Lock Modal */}
-      <AdminLockModal
-        isOpen={isLockModalOpen}
-        onClose={() => {
-          setIsLockModalOpen(false);
-          setPendingAction(null);
-        }}
-        onSuccess={handleLockSuccess}
-        actionDescription={lockModalDescription}
-      />
 
       {/* Welcome & Practice Instructions Modal (New session popup) */}
       <InstructionsModal

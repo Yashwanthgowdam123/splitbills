@@ -1,5 +1,19 @@
 import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, Users, AlertCircle, X, Check, Phone, FileText, Lock } from 'lucide-react';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  Users,
+  AlertCircle,
+  X,
+  Check,
+  Phone,
+  FileText,
+  Mail,
+  Send,
+  Copy,
+  CheckCircle2,
+} from 'lucide-react';
 import { Person, Transaction } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
 
@@ -8,8 +22,16 @@ interface PeopleViewProps {
   transactions: Transaction[];
   onSavePerson: (person: Omit<Person, 'id' | 'created_at'> & { id?: string }) => Promise<void>;
   onDeletePerson: (id: string) => Promise<void>;
-  isUnlocked: boolean;
-  onRequireUnlock: (action: () => void, description?: string) => void;
+  onSendInvite: (person: Person) => Promise<{
+    deliveryStatus: 'sent' | 'simulated' | 'failed';
+    portalUrl: string;
+    tempCodePreview?: string;
+    errorMessage?: string;
+  }>;
+  onDirectMarkPaid: (params: {
+    personId: string;
+    targetStatus: 'paid' | 'pending';
+  }) => Promise<void>;
 }
 
 export const PeopleView: React.FC<PeopleViewProps> = ({
@@ -17,40 +39,48 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   transactions,
   onSavePerson,
   onDeletePerson,
-  isUnlocked,
-  onRequireUnlock,
+  onSendInvite,
+  onDirectMarkPaid,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
-  // Form State
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [inviteModal, setInviteModal] = useState<{
+    person: Person;
+    deliveryStatus: 'sent' | 'simulated' | 'failed';
+    portalUrl: string;
+    tempCodePreview?: string;
+    errorMessage?: string;
+  } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+
   const openAddModal = () => {
-    onRequireUnlock(() => {
-      setEditingPerson(null);
-      setName('');
-      setPhone('');
-      setNotes('');
-      setErrorMsg('');
-      setIsModalOpen(true);
-    }, 'Adding people requires admin authorization.');
+    setEditingPerson(null);
+    setName('');
+    setEmail('');
+    setPhone('');
+    setNotes('');
+    setErrorMsg('');
+    setIsModalOpen(true);
   };
 
   const openEditModal = (p: Person) => {
-    onRequireUnlock(() => {
-      setEditingPerson(p);
-      setName(p.name);
-      setPhone(p.phone || '');
-      setNotes(p.notes || '');
-      setErrorMsg('');
-      setIsModalOpen(true);
-    }, 'Editing person details requires admin authorization.');
+    setEditingPerson(p);
+    setName(p.name);
+    setEmail(p.email || '');
+    setPhone(p.phone || '');
+    setNotes(p.notes || '');
+    setErrorMsg('');
+    setIsModalOpen(true);
   };
 
   const closeModal = () => {
@@ -65,6 +95,10 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       setErrorMsg('Person name is required.');
       return;
     }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -72,6 +106,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       await onSavePerson({
         id: editingPerson?.id,
         name: name.trim(),
+        email: email.trim().toLowerCase() || undefined,
         phone: phone.trim() || undefined,
         notes: notes.trim() || undefined,
       });
@@ -84,9 +119,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   };
 
   const handleDeleteClick = (id: string) => {
-    onRequireUnlock(() => {
-      setDeleteConfirmId(id);
-    }, 'Removing people requires admin authorization.');
+    setDeleteConfirmId(id);
   };
 
   const handleDelete = async (id: string) => {
@@ -98,14 +131,33 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     }
   };
 
-  const getAssignedTotal = (personId: string) => {
-    return transactions
-      .filter((t) => t.cost_to_person_id === personId)
-      .reduce((sum, t) => sum + t.amount, 0);
+  const handleSendInviteClick = async (person: Person) => {
+    if (!person.email) {
+      openEditModal(person);
+      return;
+    }
+    try {
+      setSendingId(person.id);
+      const result = await onSendInvite(person);
+      setInviteModal({ person, ...result });
+    } catch (err: any) {
+      alert(err?.message || 'Failed to send invite email.');
+    } finally {
+      setSendingId(null);
+    }
   };
 
-  const getAssignedTxCount = (personId: string) => {
-    return transactions.filter((t) => t.cost_to_person_id === personId).length;
+  const getStats = (personId: string) => {
+    const txs = transactions.filter((t) => t.cost_to_person_id === personId);
+    const total = txs.reduce((sum, t) => sum + t.amount, 0);
+    const paid = txs
+      .filter((t) => t.payment_status === 'paid')
+      .reduce((sum, t) => sum + t.amount, 0);
+    const awaiting = txs
+      .filter((t) => t.payment_status === 'pending_approval')
+      .reduce((sum, t) => sum + t.amount, 0);
+    const pending = Math.max(0, total - paid - awaiting);
+    return { count: txs.length, total, paid, awaiting, pending };
   };
 
   return (
@@ -113,9 +165,9 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       {/* Top Banner & Action */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">People</h2>
+          <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">People & Email Access</h2>
           <p className="text-[12px] font-normal text-slate-500 mt-1">
-            Friends, roommates, and family to whom you can assign credit card debit transactions.
+            Add people with email IDs to send token-based portal links, temporary login codes, and track pending vs paid shares.
           </p>
         </div>
         <button
@@ -123,7 +175,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
           className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs"
         >
           <Plus className="w-4 h-4" />
-          <span>Add Person {!isUnlocked && <Lock className="w-3.5 h-3.5 text-amber-300 inline ml-1" />}</span>
+          <span>Add Person</span>
         </button>
       </div>
 
@@ -134,7 +186,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             <Users className="w-10 h-10 text-slate-300 mx-auto mb-3" />
             <h3 className="text-[16px] font-semibold text-slate-800">No people added yet</h3>
             <p className="text-[13px] font-normal text-slate-500 mt-1 max-w-sm mx-auto">
-              Add the people who share expenses with you so they appear in transaction assignment dropdowns.
+              Add the people who share expenses with you (with their email IDs) so they can sign in and pay their share.
             </p>
             <button
               onClick={openAddModal}
@@ -149,51 +201,88 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold text-[13px]">
-                  <th className="py-3.5 px-4 font-semibold">Name</th>
-                  <th className="py-3.5 px-4 font-semibold">Phone Number</th>
-                  <th className="py-3.5 px-4 font-semibold">Notes</th>
-                  <th className="py-3.5 px-4 text-right font-semibold">Assigned Debits</th>
-                  <th className="py-3.5 px-4 text-right font-semibold">Transactions</th>
-                  <th className="py-3.5 px-4 text-right font-semibold">Actions</th>
+                  <th className="py-3.5 px-4 font-semibold">Person</th>
+                  <th className="py-3.5 px-4 font-semibold">Email & Contact</th>
+                  <th className="py-3.5 px-4 text-right font-semibold">Pending</th>
+                  <th className="py-3.5 px-4 text-right font-semibold">Paid</th>
+                  <th className="py-3.5 px-4 text-right font-semibold">Total Share</th>
+                  <th className="py-3.5 px-4 text-right font-semibold">Portal & Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
                 {people.map((person) => {
-                  const assignedTotal = getAssignedTotal(person.id);
-                  const txCount = getAssignedTxCount(person.id);
+                  const stats = getStats(person.id);
                   return (
                     <tr key={person.id} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="py-3.5 px-4 font-medium text-slate-900">
-                        {person.name}
+                      <td className="py-3.5 px-4">
+                        <div className="font-medium text-slate-900">{person.name}</div>
+                        {person.notes && (
+                          <div className="text-[12px] text-slate-400 flex items-center gap-1 mt-0.5 max-w-[200px] truncate">
+                            <FileText className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{person.notes}</span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 font-normal">
-                        {person.phone ? (
-                          <span className="flex items-center gap-1.5 text-[13px] text-slate-600">
-                            <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            {person.phone}
-                          </span>
+                        {person.email ? (
+                          <div className="flex items-center gap-1.5 text-[13px] text-slate-700">
+                            <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{person.email}</span>
+                          </div>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-[12px] text-amber-700">No email added</span>
+                        )}
+                        {person.phone && (
+                          <div className="flex items-center gap-1.5 text-[12px] text-slate-500 mt-0.5">
+                            <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span>{person.phone}</span>
+                          </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-600 font-normal max-w-xs truncate">
-                        {person.notes ? (
-                          <span className="flex items-center gap-1.5 text-slate-600 text-[13px]">
-                            <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span className="truncate">{person.notes}</span>
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
+                      <td className="py-3.5 px-4 text-right font-medium text-amber-700 tabular-nums">
+                        {formatCurrency(stats.pending + stats.awaiting)}
+                        {stats.awaiting > 0 && (
+                          <div className="text-[11px] text-amber-600 font-normal">
+                            ({formatCurrency(stats.awaiting)} awaiting)
+                          </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-right font-medium text-slate-900">
-                        {formatCurrency(assignedTotal)}
+                      <td className="py-3.5 px-4 text-right font-medium text-emerald-700 tabular-nums">
+                        {formatCurrency(stats.paid)}
                       </td>
-                      <td className="py-3.5 px-4 text-right text-slate-600 font-normal">
-                        {txCount}
+                      <td className="py-3.5 px-4 text-right font-semibold text-slate-900 tabular-nums">
+                        {formatCurrency(stats.total)}
+                        <div className="text-[11px] text-slate-400 font-normal">{stats.count} txns</div>
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleSendInviteClick(person)}
+                            disabled={sendingId === person.id}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-medium text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-md transition-colors whitespace-nowrap"
+                            title={person.email ? 'Send token login link & temp code' : 'Add email first'}
+                          >
+                            <Send className="w-3.5 h-3.5 text-slate-600" />
+                            <span>
+                              {sendingId === person.id
+                                ? 'Sending...'
+                                : person.email
+                                ? 'Send Access'
+                                : 'Add Email'}
+                            </span>
+                          </button>
+
+                          {stats.pending + stats.awaiting > 0 && (
+                            <button
+                              onClick={() => onDirectMarkPaid({ personId: person.id, targetStatus: 'paid' })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors whitespace-nowrap"
+                              title="Direct Mark All Paid"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Mark Paid</span>
+                            </button>
+                          )}
+
                           <button
                             onClick={() => openEditModal(person)}
                             className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
@@ -218,6 +307,83 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Invite Result Modal */}
+      {inviteModal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-lg w-full shadow-xl space-y-4">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2
+                  className={`w-5 h-5 ${
+                    inviteModal.deliveryStatus === 'sent' ? 'text-emerald-600' : 'text-amber-600'
+                  }`}
+                />
+                <h3 className="text-[16px] font-semibold text-slate-900">
+                  {inviteModal.deliveryStatus === 'sent'
+                    ? `Access Email Sent to ${inviteModal.person.name}`
+                    : `Portal Link Ready for ${inviteModal.person.name}`}
+                </h3>
+              </div>
+              <button
+                onClick={() => setInviteModal(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-[13px] text-slate-600 leading-relaxed">
+              {inviteModal.deliveryStatus === 'sent'
+                ? `Resend delivered the login link and 6-digit temporary code to ${inviteModal.person.email}.`
+                : `Resend API key is not configured yet (${inviteModal.errorMessage || 'preview mode'}), so you can copy and share this link and temporary code directly, or configure RESEND_API_KEY in Secrets.`}
+            </p>
+
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5 text-[12px]">
+              <div>
+                <div className="font-medium text-slate-500">Portal URL</div>
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={inviteModal.portalUrl}
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded text-[12px] text-slate-700"
+                  />
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(inviteModal.portalUrl);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2000);
+                    }}
+                    className="px-3 py-1.5 bg-slate-900 text-white rounded text-[12px] font-medium flex items-center gap-1"
+                  >
+                    {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedLink ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {inviteModal.tempCodePreview && (
+                <div>
+                  <div className="font-medium text-slate-500">Temporary Access Code (Preview Mode)</div>
+                  <div className="mt-1 text-[20px] font-bold tracking-widest text-slate-900">
+                    {inviteModal.tempCodePreview}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                onClick={() => setInviteModal(null)}
+                className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {deleteConfirmId && (
@@ -285,7 +451,20 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
 
               <div>
                 <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
-                  Phone Number (Optional)
+                  Email Address (For Portal Link & OTP)
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="e.g. rahul@example.com"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                  Mobile Number (Optional — User can also sign in with Mobile + Email OTP)
                 </label>
                 <input
                   type="text"
@@ -304,7 +483,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="e.g. Flatmate, shared food deliveries & wifi"
-                  rows={3}
+                  rows={2}
                   className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 resize-none leading-relaxed"
                 />
               </div>

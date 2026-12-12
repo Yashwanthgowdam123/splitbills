@@ -1,14 +1,19 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { CreditCard, Person, Transaction } from '../types';
-import { INTER_REGULAR_B64, INTER_BOLD_B64, INTER_SEMIBOLD_B64 } from './interFonts';
+import { CreditCard, Person, Transaction, UploadedBill } from '../types';
+import { INTER_REGULAR_B64, INTER_BOLD_B64 } from './interFonts';
+import { buildUpiUri, formatStatementMonth, generateUpiQrDataUrl } from './upi';
 
 export interface CardSummaryRow {
   slNo: number;
+  cardId: string;
   cardName: string;
   billDueDate: string;
   payMeOn: string;
   amount: number;
+  pendingAmount: number;
+  paidAmount: number;
+  pendingApprovalAmount: number;
   transactions: Transaction[];
 }
 
@@ -16,16 +21,20 @@ export interface PersonShareData {
   person: Person;
   cardSummaries: CardSummaryRow[];
   grandTotal: number;
+  totalPending: number;
+  totalPaid: number;
+  totalPendingApproval: number;
   generationDate: string;
 }
 
-/**
- * Calculate "You Need To Pay Me On" (2 days before bill due date)
- */
+export interface PdfUpiOptions {
+  upiId?: string;
+  upiName?: string;
+}
+
 export function calculatePayMeOnDate(billDueDate: string): string {
   if (!billDueDate) return '2 days before due';
 
-  // Try parsing standard date like "11 Nov 2026" or "2026-11-11"
   const parsedDate = new Date(billDueDate);
   if (!isNaN(parsedDate.getTime()) && billDueDate.length > 5) {
     const payDate = new Date(parsedDate);
@@ -37,16 +46,19 @@ export function calculatePayMeOnDate(billDueDate: string): string {
     });
   }
 
-  // If it's a day number like "11th" or "11"
   const dayMatch = billDueDate.match(/\b(\d{1,2})(?:st|nd|rd|th)?\b/i);
   if (dayMatch) {
     const day = parseInt(dayMatch[1], 10);
-    const payDay = day > 2 ? day - 2 : (day - 2 + 30);
+    const payDay = day > 2 ? day - 2 : day - 2 + 30;
     const suffix = getNumberSuffix(payDay);
-    const monthMatch = billDueDate.match(/\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/i);
+    const monthMatch = billDueDate.match(
+      /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/i
+    );
     const yearMatch = billDueDate.match(/\b(20\d{2})\b/);
     if (monthMatch) {
-      return `${String(payDay).padStart(2, '0')} ${monthMatch[1].substring(0, 3)} ${yearMatch ? yearMatch[1] : ''}`.trim();
+      return `${String(payDay).padStart(2, '0')} ${monthMatch[1].substring(0, 3)} ${
+        yearMatch ? yearMatch[1] : ''
+      }`.trim();
     }
     return `${payDay}${suffix} of the month`;
   }
@@ -57,16 +69,17 @@ export function calculatePayMeOnDate(billDueDate: string): string {
 function getNumberSuffix(n: number): string {
   if (n >= 11 && n <= 13) return 'th';
   switch (n % 10) {
-    case 1: return 'st';
-    case 2: return 'nd';
-    case 3: return 'rd';
-    default: return 'th';
+    case 1:
+      return 'st';
+    case 2:
+      return 'nd';
+    case 3:
+      return 'rd';
+    default:
+      return 'th';
   }
 }
 
-/**
- * Format currency into Indian Rupees style: ₹1,234.56
- */
 export function formatCurrency(amount: number): string {
   const formatted = amount.toLocaleString('en-IN', {
     minimumFractionDigits: 2,
@@ -75,20 +88,13 @@ export function formatCurrency(amount: number): string {
   return `₹${formatted}`;
 }
 
-/**
- * Prepare card-wise summary and transaction data for a selected person
- */
 export function buildPersonShareData(
   person: Person,
   allCards: CreditCard[],
   allTransactions: Transaction[]
 ): PersonShareData {
-  // Filter transactions assigned to this person
-  const personTransactions = allTransactions.filter(
-    (tx) => tx.cost_to_person_id === person.id
-  );
+  const personTransactions = allTransactions.filter((tx) => tx.cost_to_person_id === person.id);
 
-  // Group by card
   const cardMap = new Map<string, Transaction[]>();
   personTransactions.forEach((tx) => {
     const list = cardMap.get(tx.card_id) || [];
@@ -99,6 +105,9 @@ export function buildPersonShareData(
   const cardSummaries: CardSummaryRow[] = [];
   let slNo = 1;
   let grandTotal = 0;
+  let totalPending = 0;
+  let totalPaid = 0;
+  let totalPendingApproval = 0;
 
   cardMap.forEach((txList, cardId) => {
     const card = allCards.find((c) => c.id === cardId);
@@ -107,24 +116,42 @@ export function buildPersonShareData(
       : txList[0]?.card_name || 'Credit Card';
     const billDue = card ? card.bill_due_date : '11th of month';
     const payMeOn = calculatePayMeOnDate(billDue);
+
     const cardTotal = txList.reduce((sum, item) => sum + item.amount, 0);
+    const cardPaid = txList
+      .filter((t) => t.payment_status === 'paid')
+      .reduce((s, t) => s + t.amount, 0);
+    const cardPendingApproval = txList
+      .filter((t) => t.payment_status === 'pending_approval')
+      .reduce((s, t) => s + t.amount, 0);
+    const cardPending = Math.max(0, cardTotal - cardPaid - cardPendingApproval);
 
     cardSummaries.push({
       slNo: slNo++,
+      cardId,
       cardName: cardDisplayName,
       billDueDate: billDue,
-      payMeOn: payMeOn,
+      payMeOn,
       amount: cardTotal,
+      pendingAmount: cardPending,
+      paidAmount: cardPaid,
+      pendingApprovalAmount: cardPendingApproval,
       transactions: txList,
     });
 
     grandTotal += cardTotal;
+    totalPending += cardPending;
+    totalPaid += cardPaid;
+    totalPendingApproval += cardPendingApproval;
   });
 
   return {
     person,
     cardSummaries,
     grandTotal,
+    totalPending,
+    totalPaid,
+    totalPendingApproval,
     generationDate: new Date().toLocaleDateString('en-GB', {
       day: '2-digit',
       month: 'short',
@@ -133,12 +160,8 @@ export function buildPersonShareData(
   };
 }
 
-/**
- * Configure and embed Inter fonts into jsPDF instance
- */
 function registerInterFonts(doc: jsPDF): void {
   try {
-    // Add Inter fonts to Virtual File System
     doc.addFileToVFS('Inter-Regular.ttf', INTER_REGULAR_B64);
     doc.addFont('Inter-Regular.ttf', 'Inter', 'normal');
 
@@ -151,69 +174,94 @@ function registerInterFonts(doc: jsPDF): void {
   }
 }
 
+async function loadLogoDataUrl(): Promise<{ dataUrl: string; aspect: number } | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('Logo load failed'));
+      img.src = '/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png';
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || 400;
+    canvas.height = img.naturalHeight || 130;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      aspect: canvas.width / canvas.height,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Generate a premium, professional PDF statement
- * Comparable to Stripe Invoices, Notion, and Zoho Books
+ * Generate a professional A4 PDF statement with SplitBills branding & UPI Payment Request QR codes
  */
-export function generatePersonSharePdf(data: PersonShareData): jsPDF {
+export async function generatePersonSharePdf(
+  data: PersonShareData,
+  upiOptions?: PdfUpiOptions
+): Promise<jsPDF> {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'pt',
     format: 'a4',
   });
 
-  // Register embedded Inter font family
   registerInterFonts(doc);
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 32; // 24-32px page margins as requested
+  const margin = 32;
   const contentWidth = pageWidth - margin * 2;
-  let currentY = 32;
+  let currentY = 30;
 
-  // Colors according to specification
-  const colorPrimary = [17, 24, 39]; // #111827
-  const colorSecondary = [107, 114, 128]; // #6B7280
-  const colorBorder = [229, 231, 235]; // #E5E7EB
-  const colorCardBg = [248, 250, 252]; // #F8FAFC
-  const colorHeaderBg = [243, 244, 246]; // #F3F4F6
-  const colorAccent = [37, 99, 235]; // #2563EB
+  const colorPrimary = [15, 23, 42];
+  const colorSecondary = [100, 116, 139];
+  const colorBorder = [226, 232, 240];
+  const colorCardBg = [248, 250, 252];
+  const colorAccent = [37, 99, 235];
 
   /* ========================================================
-     1. HEADER SECTION
+     1. HEADER SECTION WITH SPLITBILLS LOGO
   ======================================================== */
-  // Logo: Sleek rounded slate mark with 'CS'
-  doc.setFillColor(17, 24, 39);
-  doc.roundedRect(margin, currentY, 28, 28, 4, 4, 'F');
-  doc.setFont('Inter', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(255, 255, 255);
-  doc.text('CS', margin + 6, currentY + 18);
+  const logo = await loadLogoDataUrl();
+  if (logo) {
+    const h = 28;
+    const w = Math.min(130, h * logo.aspect);
+    doc.addImage(logo.dataUrl, 'PNG', margin, currentY, w, h);
+  } else {
+    doc.setFillColor(15, 23, 42);
+    doc.roundedRect(margin, currentY, 26, 26, 4, 4, 'F');
+    doc.setFont('Inter', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(255, 255, 255);
+    doc.text('SB', margin + 5, currentY + 17);
 
-  // Brand Name
-  doc.setFont('Inter', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
-  doc.text('CardSplit', margin + 36, currentY + 19);
+    doc.setFont('Inter', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
+    doc.text('SplitBills', margin + 34, currentY + 18);
+  }
 
-  // Right-aligned Date & Reference
   doc.setFont('Inter', 'normal');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
-  doc.text(`Date: ${data.generationDate}`, pageWidth - margin, currentY + 14, { align: 'right' });
-  doc.text('Status: Verified Debits', pageWidth - margin, currentY + 26, { align: 'right' });
+  doc.text(`Date: ${data.generationDate}`, pageWidth - margin, currentY + 12, { align: 'right' });
+  doc.text('Status: Verified Credit Card Debits', pageWidth - margin, currentY + 24, { align: 'right' });
 
-  currentY += 40;
+  currentY += 42;
 
-  // Title: 30px Bold (22.5pt)
   doc.setFont('Inter', 'bold');
-  doc.setFontSize(22.5); // 30px
+  doc.setFontSize(20);
   doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
   doc.text('Credit Card Expense Statement', margin, currentY);
 
   currentY += 12;
-
-  // Light divider below the header (#E5E7EB)
   doc.setDrawColor(colorBorder[0], colorBorder[1], colorBorder[2]);
   doc.setLineWidth(0.75);
   doc.line(margin, currentY, pageWidth - margin, currentY);
@@ -222,72 +270,107 @@ export function generatePersonSharePdf(data: PersonShareData): jsPDF {
 
   /* ========================================================
      2. CUSTOMER INFORMATION CARD
-     Display inside a clean rounded card with #F8FAFC background
   ======================================================== */
-  const cardHeight = 68;
+  const cardHeight = 76;
   doc.setFillColor(colorCardBg[0], colorCardBg[1], colorCardBg[2]);
   doc.roundedRect(margin, currentY, contentWidth, cardHeight, 6, 6, 'F');
   doc.setDrawColor(colorBorder[0], colorBorder[1], colorBorder[2]);
   doc.setLineWidth(0.75);
   doc.roundedRect(margin, currentY, contentWidth, cardHeight, 6, 6, 'S');
 
-  // Customer Details (Left side)
-  const leftX = margin + 18;
+  const leftX = margin + 16;
   doc.setFont('Inter', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
   doc.text('STATEMENT FOR', leftX, currentY + 18);
 
   doc.setFont('Inter', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
-  doc.text(data.person.name, leftX, currentY + 34);
+  doc.text(data.person.name, leftX, currentY + 35);
 
   doc.setFont('Inter', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
-  const phoneText = data.person.phone ? `Phone: ${data.person.phone}` : 'No phone listed';
-  const notesText = data.person.notes ? `  |  Note: ${data.person.notes}` : '';
-  doc.text(`${phoneText}${notesText}`, leftX, currentY + 50);
+  const contactParts = [
+    data.person.email ? data.person.email : '',
+    data.person.phone ? `Phone: ${data.person.phone}` : '',
+  ].filter(Boolean);
+  doc.text(contactParts.join('  |  ') || 'Member Statement', leftX, currentY + 51);
+  doc.text(
+    `Paid: ${formatCurrency(data.totalPaid)}   |   Pending: ${formatCurrency(data.totalPending)}`,
+    leftX,
+    currentY + 65
+  );
 
-  // Total Due (Right side - large, bold, right aligned)
-  const rightX = pageWidth - margin - 18;
+  const rightX = pageWidth - margin - 16;
   doc.setFont('Inter', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
-  doc.text('TOTAL AMOUNT DUE', rightX, currentY + 18, { align: 'right' });
+  doc.text(
+    data.totalPending > 0 ? 'PENDING PAYABLE' : 'TOTAL STATEMENT',
+    rightX,
+    currentY + 18,
+    { align: 'right' }
+  );
 
   doc.setFont('Inter', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(colorAccent[0], colorAccent[1], colorAccent[2]);
-  doc.text(formatCurrency(data.grandTotal), rightX, currentY + 40, { align: 'right' });
+  doc.text(
+    formatCurrency(data.totalPending > 0 ? data.totalPending : data.grandTotal),
+    rightX,
+    currentY + 42,
+    { align: 'right' }
+  );
 
-  currentY += cardHeight + 24;
+  doc.setFont('Inter', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
+  doc.text(`Grand Total: ${formatCurrency(data.grandTotal)}`, rightX, currentY + 60, {
+    align: 'right',
+  });
+
+  currentY += cardHeight + 22;
 
   /* ========================================================
      3. PAYMENT SUMMARY TABLE
-     Modern table with light gray header, white rows, zebra striping,
-     right-aligned currency, and bold TOTAL row
   ======================================================== */
-  // Section heading: 18px Semibold (13.5pt)
   doc.setFont('Inter', 'bold');
-  doc.setFontSize(13.5);
+  doc.setFontSize(13);
   doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
-  doc.text('Payment Summary', margin, currentY);
+  doc.text('Payment Summary (Card-Wise)', margin, currentY);
 
   currentY += 8;
 
-  const summaryHead = [['Sl No', 'Card Name', 'Bill Due Date', 'You Need To Pay Me On', 'Amount']];
-  const summaryBody = data.cardSummaries.map((item) => [
-    item.slNo.toString(),
-    item.cardName,
-    item.billDueDate,
-    item.payMeOn,
-    formatCurrency(item.amount),
-  ]);
+  const summaryHead = [['Sl No', 'Card Name', 'Due Date', 'Pay Me On', 'Status', 'Amount']];
+  const summaryBody = data.cardSummaries.map((item) => {
+    const statusLabel =
+      item.pendingAmount <= 0 && item.pendingApprovalAmount <= 0
+        ? 'Paid'
+        : item.pendingApprovalAmount > 0 && item.pendingAmount <= 0
+        ? 'Awaiting Approval'
+        : item.paidAmount > 0
+        ? `Pending (${formatCurrency(item.pendingAmount)})`
+        : 'Pending';
+    return [
+      item.slNo.toString(),
+      item.cardName,
+      item.billDueDate,
+      item.payMeOn,
+      statusLabel,
+      formatCurrency(item.amount),
+    ];
+  });
 
-  // Bold TOTAL row
-  summaryBody.push(['', 'TOTAL', '', '', formatCurrency(data.grandTotal)]);
+  summaryBody.push([
+    '',
+    'TOTAL',
+    '',
+    '',
+    data.totalPending > 0 ? `Due: ${formatCurrency(data.totalPending)}` : 'All Settled',
+    formatCurrency(data.grandTotal),
+  ]);
 
   autoTable(doc, {
     startY: currentY,
@@ -297,68 +380,174 @@ export function generatePersonSharePdf(data: PersonShareData): jsPDF {
     margin: { left: margin, right: margin },
     styles: {
       font: 'Inter',
-      fontSize: 9, // Body text: 12px = 9pt
-      cellPadding: { top: 7, bottom: 7, left: 10, right: 10 },
-      textColor: [17, 24, 39],
-      lineColor: [229, 231, 235],
+      fontSize: 8.5,
+      cellPadding: { top: 6, bottom: 6, left: 8, right: 8 },
+      textColor: [15, 23, 42],
+      lineColor: [226, 232, 240],
       lineWidth: 0.5,
     },
     headStyles: {
-      fillColor: [243, 244, 246], // #F3F4F6
-      textColor: [17, 24, 39],
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
       font: 'Inter',
       fontStyle: 'bold',
-      fontSize: 9.75, // Table headers: 13px = ~9.75pt Semibold
-      lineColor: [229, 231, 235],
+      fontSize: 9,
+      lineColor: [226, 232, 240],
       lineWidth: 0.75,
     },
     alternateRowStyles: {
-      fillColor: [248, 250, 252], // Zebra striping #F8FAFC
+      fillColor: [248, 250, 252],
     },
     columnStyles: {
-      0: { cellWidth: 44, halign: 'center' },
-      1: { cellWidth: 140 },
-      2: { cellWidth: 105, halign: 'left' },
-      3: { cellWidth: 130, halign: 'left' },
-      4: { halign: 'right', fontStyle: 'bold' },
+      0: { cellWidth: 36, halign: 'center' },
+      1: { cellWidth: 120 },
+      2: { cellWidth: 78, halign: 'left' },
+      3: { cellWidth: 92, halign: 'left' },
+      4: { cellWidth: 105, halign: 'left' },
+      5: { halign: 'right', fontStyle: 'bold' },
     },
     didParseCell: (dataCell) => {
-      // Highlight TOTAL row
       if (dataCell.row.index === summaryBody.length - 1) {
         dataCell.cell.styles.fontStyle = 'bold';
-        dataCell.cell.styles.fillColor = [243, 244, 246];
-        dataCell.cell.styles.textColor = [17, 24, 39];
+        dataCell.cell.styles.fillColor = [241, 245, 249];
       }
     },
   });
 
-  currentY = (doc as any).lastAutoTable.finalY + 28;
+  currentY = (doc as any).lastAutoTable.finalY + 22;
 
   /* ========================================================
-     4. TRANSACTION TABLES
-     Each card has its own section with subtotal and formatted table
+     4. UPI PAYMENT REQUEST QR CODES (TOTAL + PER-CARD)
   ======================================================== */
-  // Section heading: 18px Semibold (13.5pt)
-  if (currentY > pageHeight - 160) {
+  const upiId = upiOptions?.upiId?.trim() || '';
+  const upiName = upiOptions?.upiName?.trim() || 'SplitBills';
+  const pendingCards = data.cardSummaries.filter((c) => c.pendingAmount > 0);
+
+  if (upiId && (data.totalPending > 0 || pendingCards.length > 0)) {
+    if (currentY > pageHeight - 220) {
+      doc.addPage();
+      currentY = margin;
+    }
+
+    doc.setFont('Inter', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
+    doc.text('UPI Payment Request QR Codes', margin, currentY);
+
+    currentY += 6;
+    doc.setFont('Inter', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
+    doc.text(
+      `Payee UPI ID: ${upiId} (${upiName})  ·  Scan any QR with GPay, PhonePe, Paytm, or BHIM`,
+      margin,
+      currentY + 8
+    );
+
+    currentY += 18;
+
+    const qrEntries: { title: string; subtitle: string; amount: number; qrDataUrl: string }[] = [];
+
+    if (data.totalPending > 0) {
+      const totalQr = await generateUpiQrDataUrl({
+        upiId,
+        payeeName: upiName,
+        amount: data.totalPending,
+        note: `SplitBills Total (${data.person.name})`,
+      });
+      if (totalQr) {
+        qrEntries.push({
+          title: 'Pay Total (All Pending Cards)',
+          subtitle: `${pendingCards.length} pending card(s)`,
+          amount: data.totalPending,
+          qrDataUrl: totalQr,
+        });
+      }
+    }
+
+    for (const c of pendingCards) {
+      const qr = await generateUpiQrDataUrl({
+        upiId,
+        payeeName: upiName,
+        amount: c.pendingAmount,
+        note: `${c.cardName} (${data.person.name})`.slice(0, 50),
+      });
+      if (qr) {
+        qrEntries.push({
+          title: `Pay ${c.cardName}`,
+          subtitle: `Due: ${c.payMeOn}`,
+          amount: c.pendingAmount,
+          qrDataUrl: qr,
+        });
+      }
+    }
+
+    const cols = 3;
+    const gap = 10;
+    const boxW = (contentWidth - gap * (cols - 1)) / cols;
+    const boxH = 132;
+
+    for (let i = 0; i < qrEntries.length; i += cols) {
+      if (currentY + boxH > pageHeight - 50) {
+        doc.addPage();
+        currentY = margin;
+      }
+
+      const rowSlice = qrEntries.slice(i, i + cols);
+      rowSlice.forEach((entry, colIdx) => {
+        const x = margin + colIdx * (boxW + gap);
+        doc.setFillColor(248, 250, 252);
+        doc.roundedRect(x, currentY, boxW, boxH, 5, 5, 'F');
+        doc.setDrawColor(226, 232, 240);
+        doc.setLineWidth(0.75);
+        doc.roundedRect(x, currentY, boxW, boxH, 5, 5, 'S');
+
+        doc.addImage(entry.qrDataUrl, 'PNG', x + (boxW - 72) / 2, currentY + 8, 72, 72);
+
+        doc.setFont('Inter', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
+        const titleLines = doc.splitTextToSize(entry.title, boxW - 12);
+        doc.text(titleLines[0] || entry.title, x + boxW / 2, currentY + 93, { align: 'center' });
+
+        doc.setFont('Inter', 'bold');
+        doc.setFontSize(10.5);
+        doc.setTextColor(colorAccent[0], colorAccent[1], colorAccent[2]);
+        doc.text(formatCurrency(entry.amount), x + boxW / 2, currentY + 109, { align: 'center' });
+
+        doc.setFont('Inter', 'normal');
+        doc.setFontSize(7.2);
+        doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
+        doc.text(entry.subtitle, x + boxW / 2, currentY + 122, { align: 'center' });
+      });
+
+      currentY += boxH + 10;
+    }
+
+    currentY += 10;
+  }
+
+  /* ========================================================
+     5. CARD-WISE TRANSACTION DETAILS
+  ======================================================== */
+  if (currentY > pageHeight - 140) {
     doc.addPage();
     currentY = margin;
   }
 
   doc.setFont('Inter', 'bold');
-  doc.setFontSize(13.5);
+  doc.setFontSize(13);
   doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
   doc.text('Card-Wise Transaction Details', margin, currentY);
 
   currentY += 12;
 
   data.cardSummaries.forEach((cardSummary) => {
-    // Check if new page is needed
-    if (currentY > pageHeight - 140) {
+    if (currentY > pageHeight - 130) {
       doc.addPage();
       currentY = margin;
     }
 
-    // Card Header Bar Box with rounded corners and light borders
     doc.setFillColor(248, 250, 252);
     doc.roundedRect(margin, currentY, contentWidth, 24, 4, 4, 'F');
     doc.setDrawColor(colorBorder[0], colorBorder[1], colorBorder[2]);
@@ -366,29 +555,38 @@ export function generatePersonSharePdf(data: PersonShareData): jsPDF {
     doc.roundedRect(margin, currentY, contentWidth, 24, 4, 4, 'S');
 
     doc.setFont('Inter', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.5);
     doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
-    doc.text(`Card: ${cardSummary.cardName}`, margin + 10, currentY + 16);
+    doc.text(`Card: ${cardSummary.cardName}`, margin + 10, currentY + 15.5);
 
     doc.setFont('Inter', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.5);
     doc.setTextColor(colorAccent[0], colorAccent[1], colorAccent[2]);
-    doc.text(`Subtotal: ${formatCurrency(cardSummary.amount)}`, pageWidth - margin - 10, currentY + 16, {
-      align: 'right',
-    });
+    doc.text(
+      `Subtotal: ${formatCurrency(cardSummary.amount)}`,
+      pageWidth - margin - 10,
+      currentY + 15.5,
+      { align: 'right' }
+    );
 
     currentY += 28;
 
-    const txHead = [['Sl No', 'Date', 'Transaction Details', 'Amount']];
+    const txHead = [['Sl No', 'Date', 'Transaction Details', 'Status', 'Amount']];
     const txBody = cardSummary.transactions.map((t, idx) => [
       (idx + 1).toString(),
       t.date,
       t.description,
+      t.payment_status === 'paid'
+        ? 'Paid'
+        : t.payment_status === 'pending_approval'
+        ? 'Awaiting Approval'
+        : t.payment_status === 'rejected'
+        ? 'Rejected'
+        : 'Pending',
       formatCurrency(t.amount),
     ]);
 
-    // Subtotal Row
-    txBody.push(['', '', 'Subtotal', formatCurrency(cardSummary.amount)]);
+    txBody.push(['', '', 'Card Subtotal', '', formatCurrency(cardSummary.amount)]);
 
     autoTable(doc, {
       startY: currentY,
@@ -398,69 +596,145 @@ export function generatePersonSharePdf(data: PersonShareData): jsPDF {
       margin: { left: margin, right: margin },
       styles: {
         font: 'Inter',
-        fontSize: 9,
-        cellPadding: { top: 6, bottom: 6, left: 10, right: 10 },
-        textColor: [31, 41, 55],
-        lineColor: [243, 244, 246],
+        fontSize: 8.5,
+        cellPadding: { top: 5.5, bottom: 5.5, left: 8, right: 8 },
+        textColor: [30, 41, 55],
+        lineColor: [241, 245, 249],
         lineWidth: 0.5,
       },
       headStyles: {
-        fillColor: [243, 244, 246],
-        textColor: [55, 65, 81],
+        fillColor: [241, 245, 249],
+        textColor: [51, 65, 85],
         font: 'Inter',
         fontStyle: 'bold',
-        fontSize: 9.75,
-        lineColor: [229, 231, 235],
+        fontSize: 9,
+        lineColor: [226, 232, 240],
         lineWidth: 0.5,
       },
-      alternateRowStyles: {
-        fillColor: [255, 255, 255],
-      },
       columnStyles: {
-        0: { cellWidth: 40, halign: 'center' },
-        1: { cellWidth: 85, halign: 'center' }, // Date centered as requested
-        2: { cellWidth: 'auto', overflow: 'linebreak' }, // Naturally wraps description
-        3: { cellWidth: 100, halign: 'right' }, // Amount right aligned
+        0: { cellWidth: 34, halign: 'center' },
+        1: { cellWidth: 74, halign: 'center' },
+        2: { cellWidth: 'auto', overflow: 'linebreak' },
+        3: { cellWidth: 82, halign: 'center' },
+        4: { cellWidth: 88, halign: 'right' },
       },
       didParseCell: (dataCell) => {
         if (dataCell.row.index === txBody.length - 1) {
           dataCell.cell.styles.fontStyle = 'bold';
           dataCell.cell.styles.fillColor = [248, 250, 252];
-          dataCell.cell.styles.textColor = [17, 24, 39];
+          dataCell.cell.styles.textColor = [15, 23, 42];
         }
       },
     });
 
-    currentY = (doc as any).lastAutoTable.finalY + 20;
+    currentY = (doc as any).lastAutoTable.finalY + 18;
   });
 
   /* ========================================================
-     5. FOOTER SECTION
-     Thin divider + small gray text:
-     "This statement was automatically generated by CardSplit."
-     "Please pay before the mentioned \"Pay Me On\" date."
+     6. FOOTER SECTION
   ======================================================== */
   const totalPages = doc.getNumberOfPages();
 
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
-
     const footerY = pageHeight - 34;
 
-    // Thin divider
     doc.setDrawColor(colorBorder[0], colorBorder[1], colorBorder[2]);
     doc.setLineWidth(0.75);
     doc.line(margin, footerY - 10, pageWidth - margin, footerY - 10);
 
-    // Footer text: 10px Regular (7.5pt)
     doc.setFont('Inter', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
-    doc.text('This statement was automatically generated by CardSplit.', margin, footerY);
-    doc.text('Please pay before the mentioned "Pay Me On" date.', margin, footerY + 10);
+    doc.text('This statement was automatically generated by SplitBills.', margin, footerY);
+    doc.text(
+      upiId
+        ? `Scan the QR code or use UPI ID (${upiId}) before the "Pay Me On" date.`
+        : 'Please pay before the mentioned "Pay Me On" date.',
+      margin,
+      footerY + 10
+    );
 
     doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin, footerY + 5, { align: 'right' });
   }
 
   return doc;
 }
+
+/**
+ * Fallback Full Card Statement PDF generator when raw uploaded PDF binary is unavailable in storage
+ */
+export async function generateFullCardStatementPdf(params: {
+  bill: UploadedBill;
+  card?: CreditCard;
+  transactions: Transaction[];
+}): Promise<jsPDF> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  registerInterFonts(doc);
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 32;
+  let y = 34;
+
+  doc.setFont('Inter', 'bold');
+  doc.setFontSize(18);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Full Card Statement · ${params.bill.card_name}`, margin, y);
+
+  y += 18;
+  doc.setFont('Inter', 'normal');
+  doc.setFontSize(10);
+  doc.setTextColor(100, 116, 139);
+  const monthLabel = formatStatementMonth(params.bill.statement_month);
+  doc.text(
+    `Statement Month: ${monthLabel}  |  Source File: ${params.bill.file_name}  |  Transactions: ${params.transactions.length}`,
+    margin,
+    y
+  );
+
+  y += 18;
+  const total = params.transactions.reduce((s, t) => s + Number(t.amount || 0), 0);
+
+  autoTable(doc, {
+    startY: y,
+    head: [['#', 'Date', 'Description', 'Amount']],
+    body: [
+      ...params.transactions.map((t, i) => [
+        String(i + 1),
+        t.date,
+        t.description,
+        formatCurrency(t.amount),
+      ]),
+      ['', '', 'TOTAL CARD DEBITS', formatCurrency(total)],
+    ],
+    theme: 'plain',
+    margin: { left: margin, right: margin },
+    styles: {
+      font: 'Inter',
+      fontSize: 8.5,
+      cellPadding: 6,
+      lineColor: [226, 232, 240],
+      lineWidth: 0.5,
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      fontStyle: 'bold',
+    },
+    columnStyles: {
+      0: { cellWidth: 32, halign: 'center' },
+      1: { cellWidth: 78 },
+      2: { cellWidth: 'auto' },
+      3: { cellWidth: 92, halign: 'right' },
+    },
+  });
+
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Generated by SplitBills', pageWidth - margin, doc.internal.pageSize.getHeight() - 24, {
+    align: 'right',
+  });
+
+  return doc;
+}
+
+export { buildUpiUri };

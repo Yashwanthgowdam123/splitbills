@@ -1,0 +1,579 @@
+import React, { useState } from 'react';
+import {
+  Bell,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Mail,
+  LogIn,
+  Check,
+  X,
+  RefreshCw,
+} from 'lucide-react';
+import { LoginLog, NotificationLog, PaymentRequest, Person, CreditCard } from '../types';
+import { formatCurrency } from '../services/pdfGenerator';
+
+interface AlertsActivityViewProps {
+  paymentRequests: PaymentRequest[];
+  loginLogs: LoginLog[];
+  notificationLogs: NotificationLog[];
+  people: Person[];
+  cards: CreditCard[];
+  onApproveRequest: (requestId: string) => Promise<void>;
+  onRejectRequest: (requestId: string, reason: string) => Promise<void>;
+  onDirectMarkPaid: (params: {
+    personId: string;
+    cardId?: string;
+    targetStatus: 'paid' | 'pending';
+  }) => Promise<void>;
+  onMarkNotificationsRead: () => Promise<void>;
+  onRefreshActivity: () => Promise<void>;
+}
+
+type ActivitySubTab = 'approvals' | 'notifications' | 'logins';
+
+export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
+  paymentRequests,
+  loginLogs,
+  notificationLogs,
+  people,
+  cards,
+  onApproveRequest,
+  onRejectRequest,
+  onDirectMarkPaid,
+  onMarkNotificationsRead,
+  onRefreshActivity,
+}) => {
+  const [subTab, setSubTab] = useState<ActivitySubTab>('approvals');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejectingRequest, setRejectingRequest] = useState<PaymentRequest | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [directPersonId, setDirectPersonId] = useState<string>(people[0]?.id || '');
+  const [directCardId, setDirectCardId] = useState<string>('all');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const pendingRequests = paymentRequests.filter((r) => r.status === 'pending_approval');
+  const resolvedRequests = paymentRequests.filter((r) => r.status !== 'pending_approval');
+  const unreadNotifs = notificationLogs.filter((n) => n.is_read === false).length;
+
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await onRefreshActivity();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const handleApprove = async (req: PaymentRequest) => {
+    setBusyId(req.id);
+    try {
+      await onApproveRequest(req.id);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOpenReject = (req: PaymentRequest) => {
+    setRejectingRequest(req);
+    setRejectReason('');
+  };
+
+  const handleConfirmReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectingRequest) return;
+    setBusyId(rejectingRequest.id);
+    try {
+      await onRejectRequest(
+        rejectingRequest.id,
+        rejectReason.trim() || 'Payment could not be verified in bank statement.'
+      );
+      setRejectingRequest(null);
+      setRejectReason('');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDirectMark = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directPersonId) return;
+    setBusyId('direct');
+    try {
+      await onDirectMarkPaid({
+        personId: directPersonId,
+        cardId: directCardId === 'all' ? undefined : directCardId,
+        targetStatus: 'paid',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const formatTimestamp = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  return (
+    <div className="p-8 max-w-6xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">
+            Admin Alerts, Approvals & Security Logs
+          </h2>
+          <p className="text-[12px] font-normal text-slate-500 mt-1">
+            Approve or reject member payment submissions, directly mark expenses as paid, and audit email alerts and portal logins.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+        <button
+          onClick={() => setSubTab('approvals')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+            subTab === 'approvals'
+              ? 'bg-slate-900 text-white'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Bell className="w-4 h-4" />
+          <span>Payment Approvals</span>
+          {pendingRequests.length > 0 && (
+            <span className="px-1.5 py-0.5 text-[11px] font-semibold rounded bg-amber-400 text-slate-950 tabular-nums">
+              {pendingRequests.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setSubTab('notifications')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+            subTab === 'notifications'
+              ? 'bg-slate-900 text-white'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Mail className="w-4 h-4" />
+          <span>Notifications History</span>
+          {unreadNotifs > 0 && (
+            <span className="px-1.5 py-0.5 text-[11px] font-semibold rounded bg-amber-100 text-amber-800 tabular-nums">
+              {unreadNotifs}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setSubTab('logins')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+            subTab === 'logins'
+              ? 'bg-slate-900 text-white'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <LogIn className="w-4 h-4" />
+          <span>Login History</span>
+          <span className="text-[11px] opacity-75 tabular-nums">({loginLogs.length})</span>
+        </button>
+      </div>
+
+      {/* TAB 1: PAYMENT APPROVALS + DIRECT MARK PAID */}
+      {subTab === 'approvals' && (
+        <div className="space-y-6">
+          {/* Quick Direct Mark as Paid Box */}
+          {people.length > 0 && (
+            <form
+              onSubmit={handleDirectMark}
+              className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs flex flex-col lg:flex-row lg:items-end justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <h3 className="text-[15px] font-semibold text-slate-900">Direct Mark as Paid</h3>
+                <p className="text-[12px] text-slate-500">
+                  Settle a member&apos;s card or total pending balance directly without waiting for a portal request.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <select
+                  value={directPersonId || people[0]?.id || ''}
+                  onChange={(e) => setDirectPersonId(e.target.value)}
+                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                >
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={directCardId}
+                  onChange={(e) => setDirectCardId(e.target.value)}
+                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                >
+                  <option value="all">All Pending Cards</option>
+                  {cards.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.issuer} {c.card_name}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="submit"
+                  disabled={busyId === 'direct'}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 transition-colors"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{busyId === 'direct' ? 'Updating...' : 'Direct Mark Paid'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Pending Approval Queue */}
+          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
+            <div className="p-5 border-b border-slate-200/80 flex items-center justify-between">
+              <div>
+                <h3 className="text-[16px] font-semibold text-slate-900">
+                  Pending Payment Requests ({pendingRequests.length})
+                </h3>
+                <p className="text-[12px] text-slate-500 mt-0.5">
+                  Users who clicked &ldquo;Mark Paid&rdquo; from their portal appear here for verification.
+                </p>
+              </div>
+            </div>
+
+            {pendingRequests.length === 0 ? (
+              <div className="p-10 text-center">
+                <CheckCircle2 className="w-9 h-9 text-emerald-500 mx-auto mb-2.5" />
+                <div className="text-[15px] font-semibold text-slate-800">All caught up</div>
+                <p className="text-[13px] text-slate-500 mt-1">
+                  No pending payment approval requests right now.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {pendingRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/60"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="text-[15px] font-semibold text-slate-900">
+                          {req.person_name}
+                        </span>
+                        <span className="text-[12px] text-slate-500">{req.person_email}</span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                          <Clock className="w-3 h-3" /> Awaiting Approval
+                        </span>
+                      </div>
+                      <div className="text-[13px] text-slate-600">
+                        Scope: <strong className="text-slate-800">{req.card_name || 'All Pending Cards'}</strong>
+                        {' · '}
+                        <span>{req.transaction_ids?.length || 0} transactions</span>
+                        {req.utr_reference && (
+                          <>
+                            {' · '}
+                            <span>
+                              UTR: <strong className="text-slate-900">{req.utr_reference}</strong>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {req.note && (
+                        <div className="text-[12px] text-slate-500 italic">&ldquo;{req.note}&rdquo;</div>
+                      )}
+                      <div className="text-[11px] text-slate-400">
+                        Submitted {formatTimestamp(req.created_at)}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 shrink-0">
+                      <div className="text-right">
+                        <div className="text-[11px] text-slate-400 font-medium">Claimed Paid</div>
+                        <div className="text-[20px] font-bold text-slate-900 tabular-nums">
+                          {formatCurrency(req.amount)}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleApprove(req)}
+                          disabled={busyId === req.id}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{busyId === req.id ? 'Approving...' : 'Approve'}</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleOpenReject(req)}
+                          disabled={busyId === req.id}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 disabled:opacity-50 transition-colors"
+                        >
+                          <XCircle className="w-4 h-4" />
+                          <span>Reject</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Resolved History */}
+          {resolvedRequests.length > 0 && (
+            <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
+              <div className="p-4 border-b border-slate-200/80 bg-slate-50/60">
+                <h4 className="text-[14px] font-semibold text-slate-800">
+                  Resolved Payment Requests ({resolvedRequests.length})
+                </h4>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[13px]">
+                  <thead>
+                    <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold">
+                      <th className="py-3 px-4">Member</th>
+                      <th className="py-3 px-4">Scope</th>
+                      <th className="py-3 px-4">UTR / Note</th>
+                      <th className="py-3 px-4">Decision</th>
+                      <th className="py-3 px-4 text-right">Amount</th>
+                      <th className="py-3 px-4 text-right">Resolved At</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {resolvedRequests.map((req) => (
+                      <tr key={req.id} className="hover:bg-slate-50/40">
+                        <td className="py-3 px-4 font-medium text-slate-900">{req.person_name}</td>
+                        <td className="py-3 px-4 text-slate-600">{req.card_name || 'All Cards'}</td>
+                        <td className="py-3 px-4 text-slate-500">
+                          {req.utr_reference || req.rejection_reason || req.note || '—'}
+                        </td>
+                        <td className="py-3 px-4">
+                          {req.status === 'approved' || req.status === 'direct_paid' ? (
+                            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {req.status === 'direct_paid' ? 'Direct Paid' : 'Approved'}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-rose-700">
+                              <XCircle className="w-3.5 h-3.5" /> Rejected
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right font-semibold text-slate-900 tabular-nums">
+                          {formatCurrency(req.amount)}
+                        </td>
+                        <td className="py-3 px-4 text-right text-slate-400 text-[12px] whitespace-nowrap">
+                          {formatTimestamp(req.resolved_at || req.created_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: NOTIFICATIONS HISTORY */}
+      {subTab === 'notifications' && (
+        <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
+          <div className="p-5 border-b border-slate-200/80 flex items-center justify-between">
+            <div>
+              <h3 className="text-[16px] font-semibold text-slate-900">
+                Email & Alert Notifications History
+              </h3>
+              <p className="text-[12px] text-slate-500 mt-0.5">
+                Every Resend email invite, OTP code, payment-marked alert, approval, and rejection recorded here.
+              </p>
+            </div>
+            {unreadNotifs > 0 && (
+              <button
+                onClick={onMarkNotificationsRead}
+                className="px-3 py-1.5 text-[12px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+              >
+                Mark All Read
+              </button>
+            )}
+          </div>
+
+          {notificationLogs.length === 0 ? (
+            <div className="p-10 text-center text-[13px] text-slate-500">
+              No email notifications logged yet. Send a member invite or record a payment to see history here.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {notificationLogs.map((log) => (
+                <div key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[14px] font-semibold text-slate-900">{log.subject}</span>
+                      <span
+                        className={`text-[11px] font-medium px-2 py-0.5 rounded ${
+                          log.delivery_status === 'sent'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : log.delivery_status === 'simulated'
+                            ? 'bg-amber-50 text-amber-800'
+                            : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {log.delivery_status === 'sent'
+                          ? 'Delivered via Resend'
+                          : log.delivery_status === 'simulated'
+                          ? 'Preview Mode'
+                          : 'Failed'}
+                      </span>
+                    </div>
+                    <div className="text-[12px] text-slate-600">
+                      To: <strong>{log.recipient_email}</strong> · {log.message}
+                    </div>
+                    {log.error_message && (
+                      <div className="text-[11px] text-rose-600">{log.error_message}</div>
+                    )}
+                  </div>
+                  <div className="text-[12px] text-slate-400 whitespace-nowrap shrink-0">
+                    {formatTimestamp(log.created_at)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: LOGIN HISTORY */}
+      {subTab === 'logins' && (
+        <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
+          <div className="p-5 border-b border-slate-200/80">
+            <h3 className="text-[16px] font-semibold text-slate-900">Admin & Member Login History</h3>
+            <p className="text-[12px] text-slate-500 mt-0.5">
+              Audit trail of successful and failed logins across Admin unlock and Member Email+Code Portal sessions.
+            </p>
+          </div>
+
+          {loginLogs.length === 0 ? (
+            <div className="p-10 text-center text-[13px] text-slate-500">
+              No login events recorded yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[13px]">
+                <thead>
+                  <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold">
+                    <th className="py-3 px-4">User</th>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">Method</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">IP Address</th>
+                    <th className="py-3 px-4 text-right">Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loginLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/40">
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900">{log.person_name}</div>
+                        <div className="text-[11px] text-slate-500">{log.email}</div>
+                      </td>
+                      <td className="py-3 px-4 capitalize text-slate-700">{log.role}</td>
+                      <td className="py-3 px-4 text-slate-600">{log.method.replace(/_/g, ' ')}</td>
+                      <td className="py-3 px-4">
+                        {log.status === 'success' ? (
+                          <span className="text-[12px] font-medium text-emerald-700">Success</span>
+                        ) : (
+                          <span className="text-[12px] font-medium text-rose-700">Failed</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-500 text-[12px]">{log.ip_address || '—'}</td>
+                      <td className="py-3 px-4 text-right text-slate-400 text-[12px] whitespace-nowrap">
+                        {formatTimestamp(log.created_at)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Reject Reason Modal */}
+      {rejectingRequest && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[16px] font-semibold text-slate-900">Reject Payment Request</h3>
+              <button
+                onClick={() => setRejectingRequest(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[13px] text-slate-600">
+              Returning <strong>{formatCurrency(rejectingRequest.amount)}</strong> submitted by{' '}
+              <strong>{rejectingRequest.person_name}</strong>. They will be notified by email and can re-submit.
+            </p>
+            <form onSubmit={handleConfirmReject} className="space-y-4">
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                  Rejection Reason
+                </label>
+                <textarea
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="e.g. UTR not found in bank statement, or amount mismatch."
+                  rows={3}
+                  required
+                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setRejectingRequest(null)}
+                  className="px-4 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyId === rejectingRequest.id}
+                  className="px-4 py-2 text-[13px] font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
+                >
+                  {busyId === rejectingRequest.id ? 'Rejecting...' : 'Confirm Reject'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

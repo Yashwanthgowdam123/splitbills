@@ -1,0 +1,3460 @@
+import express from 'express';
+import type { Request, Response, NextFunction } from 'express';
+import crypto from 'node:crypto';
+import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
+import { createClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { Resend } from 'resend';
+
+dns.setDefaultResultOrder('ipv4first');
+
+interface AuthPayload {
+  sid: string;
+  role: 'admin' | 'user';
+  personId?: string;
+  email?: string;
+  name?: string;
+  iat: number;
+  exp: number;
+}
+
+interface AuthedRequest extends Request {
+  auth?: AuthPayload;
+}
+
+interface StoredToken {
+  id: string;
+  person_id: string;
+  person_name: string;
+  person_email: string;
+  token_hash: string;
+  code_hash: string;
+  attempts: number;
+  used: boolean;
+  expires_at: string;
+  created_at: string;
+}
+
+interface CachedPdf {
+  billId: string;
+  fileName: string;
+  buffer: Buffer;
+  storagePath?: string;
+}
+
+interface AdminMfaChallenge {
+  id: string;
+  email: string;
+  otp_hash: string;
+  email_otp_required: boolean;
+  email_otp_verified: boolean;
+  attempts: number;
+  used: boolean;
+  expires_at: string;
+  last_sent_at: string;
+  pending_recovery_codes?: string[];
+}
+
+interface AdminAuthRecord {
+  email: string;
+  totpSecret: string;
+  totpVerified: boolean;
+  recoveryCodeHashes: string[];
+  lastTotpStep: number;
+}
+
+interface MemoryStore {
+  cards: any[];
+  people: any[];
+  bills: any[];
+  transactions: any[];
+  paymentRequests: any[];
+  loginLogs: any[];
+  notificationLogs: any[];
+  tokens: StoredToken[];
+  adminMfaChallenges: Map<string, AdminMfaChallenge>;
+  pdfFiles: Map<string, CachedPdf>;
+  settings: {
+    upi_id: string;
+    upi_name: string;
+    admin_email: string;
+  };
+  adminAuth: AdminAuthRecord | null;
+  claimedAdminEmail: string | null;
+  supabaseConfig: {
+    url: string;
+    anonKey: string;
+    storageBucket: string;
+    hasCustomOverride: boolean;
+  };
+}
+
+const RUNTIME_SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const SESSION_COOKIE_NAME = 'splitbills_session';
+
+const sessionActivityMap = new Map<string, { lastActivityAt: number }>();
+const revokedSessionIds = new Map<string, 'revoked' | 'idle_timeout'>();
+
+const memoryStore: MemoryStore = {
+  cards: [],
+  people: [],
+  bills: [],
+  transactions: [],
+  paymentRequests: [],
+  loginLogs: [],
+  notificationLogs: [],
+  tokens: [],
+  adminMfaChallenges: new Map<string, AdminMfaChallenge>(),
+  pdfFiles: new Map<string, CachedPdf>(),
+  settings: {
+    upi_id: '',
+    upi_name: 'SplitBills Admin',
+    admin_email: process.env.ADMIN_EMAIL || '',
+  },
+  adminAuth: null,
+  claimedAdminEmail: null,
+  supabaseConfig: {
+    url: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '',
+    anonKey:
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      '',
+    storageBucket: process.env.SUPABASE_BUCKET || process.env.VITE_SUPABASE_BUCKET || 'credit-card-bills',
+    hasCustomOverride: false,
+  },
+};
+
+function maskEmail(email: string): string {
+  const parts = email.split('@');
+  if (parts.length !== 2) return '***';
+  const [local, domain] = parts;
+  const visible = local.length <= 2 ? local[0] || '*' : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function cleanEnvValue(val: string | undefined): string {
+  if (!val) return '';
+  let s = String(val).trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s.replace(/[\r\n]/g, '');
+}
+
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal') ||
+    h === '::1' ||
+    h.startsWith('fe80:') ||
+    h.startsWith('fc') ||
+    h.startsWith('fd')
+  ) {
+    return true;
+  }
+  const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+  }
+  return false;
+}
+
+function normalizeSupabaseUrl(raw: string, requireHttps = false): string | null {
+  let url = cleanEnvValue(raw);
+  if (!url) return null;
+  const dashMatch = url.match(/supabase\.com\/dashboard\/project\/([a-z0-9]{15,30})/i);
+  if (dashMatch) {
+    url = `https://${dashMatch[1]}.supabase.co`;
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    url = `https://${url}`;
+  }
+  url = url.replace(/\/+$/, '');
+  try {
+    const parsed = new URL(url);
+    if (requireHttps && parsed.protocol !== 'https:') {
+      return null;
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    if (!parsed.hostname || !parsed.hostname.includes('.') || isPrivateOrLoopbackHost(parsed.hostname)) {
+      return null;
+    }
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
+  }
+}
+
+function maskHostHint(url: string | null): string {
+  if (!url) return '';
+  try {
+    const hostname = new URL(url).hostname;
+    const parts = hostname.split('.');
+    if (parts[0].length <= 4) {
+      return `${parts[0].slice(0, 1)}***${parts.length > 1 ? '.' + parts.slice(1).join('.') : ''}`;
+    }
+    return `${parts[0].slice(0, 3)}••••${parts[0].slice(-2)}${parts.length > 1 ? '.' + parts.slice(1).join('.') : ''}`;
+  } catch {
+    return '';
+  }
+}
+
+function getSupabaseCandidates(): Array<{ url: string; key: string }> {
+  const candidates: Array<{ url: string; key: string }> = [];
+  const seen = new Set<string>();
+
+  const defaultKey = cleanEnvValue(
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      memoryStore.supabaseConfig.anonKey
+  );
+  const viteKey = cleanEnvValue(
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      memoryStore.supabaseConfig.anonKey
+  );
+
+  const pairs: Array<{ rawUrl: string | undefined; key: string }> = [];
+  if (memoryStore.supabaseConfig.hasCustomOverride) {
+    pairs.push({
+      rawUrl: memoryStore.supabaseConfig.url,
+      key: cleanEnvValue(memoryStore.supabaseConfig.anonKey),
+    });
+  }
+  pairs.push(
+    { rawUrl: process.env.SUPABASE_URL, key: defaultKey },
+    { rawUrl: process.env.VITE_SUPABASE_URL, key: viteKey }
+  );
+  if (!memoryStore.supabaseConfig.hasCustomOverride) {
+    pairs.push({
+      rawUrl: memoryStore.supabaseConfig.url,
+      key: cleanEnvValue(memoryStore.supabaseConfig.anonKey),
+    });
+  }
+
+  for (const p of pairs) {
+    const url = p.rawUrl ? normalizeSupabaseUrl(p.rawUrl) : null;
+    if (url && p.key) {
+      const sig = `${url}|${p.key}`;
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        candidates.push({ url, key: p.key });
+      }
+    }
+  }
+  return candidates;
+}
+
+function getCleanSupabaseCredentials(): { url: string; key: string } | null {
+  const list = getSupabaseCandidates();
+  return list[0] || null;
+}
+
+function isNetworkTransportError(errOrMsg: any): boolean {
+  const text = String(errOrMsg?.message || errOrMsg || '').toLowerCase();
+  return (
+    text.includes('fetch failed') ||
+    text.includes('enotfound') ||
+    text.includes('econnrefused') ||
+    text.includes('etimedout') ||
+    text.includes('eai_again') ||
+    text.includes('socket hang up')
+  );
+}
+
+function nodeHttpsFallbackFetch(input: RequestInfo | URL, init?: RequestInit): Promise<globalThis.Response> {
+  return fetch(input, init).catch(async (primaryErr: any) => {
+    const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    return new Promise<globalThis.Response>((resolve, reject) => {
+      try {
+        const parsed = new URL(targetUrl);
+        const mod = parsed.protocol === 'http:' ? http : https;
+        const headersObj: Record<string, string> = {};
+        if (init?.headers) {
+          const h = new Headers(init.headers);
+          h.forEach((v, k) => {
+            headersObj[k] = v;
+          });
+        }
+        const req = mod.request(
+          parsed,
+          {
+            method: init?.method || 'GET',
+            headers: headersObj,
+            family: 4,
+            timeout: 15000,
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+            res.on('end', () => {
+              const bodyBuf = Buffer.concat(chunks);
+              const resHeaders = new Headers();
+              for (const [k, v] of Object.entries(res.headers)) {
+                if (Array.isArray(v)) {
+                  v.forEach((item) => resHeaders.append(k, item));
+                } else if (v !== undefined) {
+                  resHeaders.set(k, v);
+                }
+              }
+              const status = res.statusCode || 500;
+              const noBody = status === 204 || status === 205 || status === 304;
+              resolve(
+                new Response(noBody ? null : bodyBuf, {
+                  status,
+                  statusText: res.statusMessage || '',
+                  headers: resHeaders,
+                })
+              );
+            });
+          }
+        );
+        req.on('timeout', () => {
+          req.destroy(new Error('Supabase request timeout'));
+        });
+        req.on('error', (fallbackErr: any) => {
+          reject(fallbackErr || primaryErr);
+        });
+        if (init?.body !== undefined && init?.body !== null) {
+          if (typeof init.body === 'string' || Buffer.isBuffer(init.body)) {
+            req.write(init.body);
+          } else if (init.body instanceof Uint8Array) {
+            req.write(Buffer.from(init.body));
+          }
+        }
+        req.end();
+      } catch {
+        reject(primaryErr);
+      }
+    });
+  });
+}
+
+let cachedServerSupabase: SupabaseClient | null = null;
+let cachedServerSupabaseSig = '';
+let reachabilityCache: {
+  sig: string;
+  checkedAt: number;
+  configured: boolean;
+  reachable: boolean;
+  diagnostic: string;
+  message: string;
+  activeCreds: { url: string; key: string } | null;
+} = {
+  sig: '',
+  checkedAt: 0,
+  configured: false,
+  reachable: false,
+  diagnostic: 'not_configured',
+  message: '',
+  activeCreds: null,
+};
+
+async function checkSupabaseReachability(force = false): Promise<{
+  configured: boolean;
+  reachable: boolean;
+  diagnostic: string;
+  message: string;
+  client: SupabaseClient | null;
+}> {
+  const candidates = getSupabaseCandidates();
+  if (candidates.length === 0) {
+    reachabilityCache = {
+      sig: '',
+      checkedAt: Date.now(),
+      configured: false,
+      reachable: false,
+      diagnostic: 'not_configured',
+      message: '',
+      activeCreds: null,
+    };
+    return { configured: false, reachable: false, diagnostic: 'not_configured', message: '', client: null };
+  }
+
+  const sig = candidates.map((c) => `${c.url}|${c.key}`).join('||');
+  const ttl = reachabilityCache.reachable ? 30000 : 20000;
+  if (!force && reachabilityCache.sig === sig && Date.now() - reachabilityCache.checkedAt < ttl) {
+    return {
+      configured: true,
+      reachable: reachabilityCache.reachable,
+      diagnostic: reachabilityCache.diagnostic,
+      message: reachabilityCache.message,
+      client: reachabilityCache.reachable && reachabilityCache.activeCreds
+        ? getOrCreateClient(reachabilityCache.activeCreds)
+        : null,
+    };
+  }
+
+  let lastDiagnostic = 'fetch_failed';
+  for (const creds of candidates) {
+    try {
+      const probe = await nodeHttpsFallbackFetch(`${creds.url}/rest/v1/`, {
+        method: 'GET',
+        headers: {
+          apikey: creds.key,
+          Authorization: `Bearer ${creds.key}`,
+        },
+      });
+      if (probe.status < 500) {
+        reachabilityCache = {
+          sig,
+          checkedAt: Date.now(),
+          configured: true,
+          reachable: true,
+          diagnostic: `http_${probe.status}`,
+          message: '',
+          activeCreds: creds,
+        };
+        return {
+          configured: true,
+          reachable: true,
+          diagnostic: reachabilityCache.diagnostic,
+          message: '',
+          client: getOrCreateClient(creds),
+        };
+      }
+      lastDiagnostic = `http_${probe.status}`;
+    } catch (err: any) {
+      const code = err?.cause?.code || err?.code || '';
+      const msg = err?.cause?.message || err?.message || 'fetch_failed';
+      lastDiagnostic = code ? String(code) : String(msg).slice(0, 80);
+    }
+  }
+
+  const humanMsg =
+    lastDiagnostic === 'ENOTFOUND'
+      ? 'Supabase host could not be resolved (ENOTFOUND). Verify SUPABASE_URL / SUPABASE_ANON_KEY in Environment Variables / Secrets and make sure your Supabase project is active (not paused).'
+      : `Cannot reach Supabase database (${lastDiagnostic}). Verify your Supabase URL and network settings.`;
+
+  reachabilityCache = {
+    sig,
+    checkedAt: Date.now(),
+    configured: true,
+    reachable: false,
+    diagnostic: lastDiagnostic,
+    message: humanMsg,
+    activeCreds: null,
+  };
+
+  return {
+    configured: true,
+    reachable: false,
+    diagnostic: lastDiagnostic,
+    message: humanMsg,
+    client: null,
+  };
+}
+
+function getOrCreateClient(creds: { url: string; key: string }): SupabaseClient | null {
+  const sig = `${creds.url}|${creds.key}`;
+  if (cachedServerSupabase && cachedServerSupabaseSig === sig) {
+    return cachedServerSupabase;
+  }
+  try {
+    cachedServerSupabase = createClient(creds.url, creds.key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: nodeHttpsFallbackFetch },
+    });
+    cachedServerSupabaseSig = sig;
+    return cachedServerSupabase;
+  } catch {
+    return null;
+  }
+}
+
+function getServerSupabase(): SupabaseClient | null {
+  if (reachabilityCache.configured && !reachabilityCache.reachable && Date.now() - reachabilityCache.checkedAt < 20000) {
+    return null;
+  }
+  const creds = reachabilityCache.activeCreds || getCleanSupabaseCredentials();
+  if (!creds) return null;
+  return getOrCreateClient(creds);
+}
+
+async function getReadySupabaseOrThrow(): Promise<SupabaseClient | null> {
+  const status = await checkSupabaseReachability();
+  if (!status.configured) return null;
+  if (!status.reachable || !status.client) {
+    const err = new Error(status.message || 'Supabase database is currently unreachable.') as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = 503;
+    throw err;
+  }
+  return status.client;
+}
+
+async function resolveSupabaseForMutation(
+  res: Response
+): Promise<{ ok: true; sb: SupabaseClient | null } | { ok: false }> {
+  const status = await checkSupabaseReachability();
+  if (!status.configured) return { ok: true, sb: null };
+  if (!status.reachable || !status.client) {
+    res.status(503).json({ error: status.message || 'Supabase database is currently unreachable.' });
+    return { ok: false };
+  }
+  return { ok: true, sb: status.client };
+}
+
+function sha256(val: string): string {
+  return crypto.createHash('sha256').update(val).digest('hex');
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function generateBase32Secret(byteLen = 20): string {
+  const bytes = crypto.randomBytes(byteLen);
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+}
+
+function base32Decode(secret: string): Buffer {
+  const clean = secret.toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of clean) {
+    const idx = BASE32_ALPHABET.indexOf(ch);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+function generateTotpAtStep(secretBase32: string, step: number): string {
+  const key = base32Decode(secretBase32);
+  const counterBuf = Buffer.alloc(8);
+  counterBuf.writeBigUInt64BE(BigInt(step));
+  const hmac = crypto.createHmac('sha1', key).update(counterBuf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const binary =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(binary % 1000000).padStart(6, '0');
+}
+
+function verifyTotpCode(
+  secretBase32: string,
+  code: string,
+  lastUsedStep = -1
+): { valid: boolean; matchedStep?: number } {
+  const clean = code.replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(clean) || !secretBase32) {
+    return { valid: false };
+  }
+  const currentStep = Math.floor(Date.now() / 1000 / 30);
+  for (const delta of [-1, 0, 1]) {
+    const step = currentStep + delta;
+    if (step <= lastUsedStep) continue;
+    const expected = generateTotpAtStep(secretBase32, step);
+    if (safeEqualHex(sha256(clean), sha256(expected))) {
+      return { valid: true, matchedStep: step };
+    }
+  }
+  return { valid: false };
+}
+
+function generateRecoveryCodes(count = 6): { plain: string[]; hashes: string[] } {
+  const plain: string[] = [];
+  const hashes: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const raw = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const formatted = `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+    plain.push(formatted);
+    hashes.push(sha256(raw));
+  }
+  return { plain, hashes };
+}
+
+function buildOtpauthUri(email: string, secret: string): string {
+  const label = encodeURIComponent(`SplitBills:${email}`);
+  const issuer = encodeURIComponent('SplitBills');
+  return `otpauth://totp/${label}?secret=${encodeURIComponent(secret)}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
+}
+
+function normalizePhoneDigits(val: string): string {
+  return String(val || '').replace(/\D/g, '');
+}
+
+function findPersonByIdentifier(people: any[], rawIdentifier: string): any | null {
+  const trimmed = String(rawIdentifier || '').trim();
+  if (!trimmed) return null;
+  if (trimmed.includes('@')) {
+    const cleanEmail = trimmed.toLowerCase();
+    return (
+      people.find((p: any) => p.email && String(p.email).trim().toLowerCase() === cleanEmail) ||
+      null
+    );
+  }
+  const digits = normalizePhoneDigits(trimmed);
+  if (digits.length < 7) return null;
+  return (
+    people.find((p: any) => {
+      const pDigits = normalizePhoneDigits(p.phone || '');
+      if (pDigits.length < 7) return false;
+      if (pDigits === digits) return true;
+      if (pDigits.length >= 10 && digits.length >= 10) {
+        return pDigits.slice(-10) === digits.slice(-10);
+      }
+      return false;
+    }) || null
+  );
+}
+
+function toValidUuid(id: string | null | undefined): string {
+  if (!id) return '00000000-0000-4000-8000-000000000000';
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return id;
+  }
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash << 5) - hash + id.charCodeAt(i);
+    hash |= 0;
+  }
+  const hex = Math.abs(hash).toString(16).padStart(8, '0');
+  return `${hex.slice(0, 8)}-4000-8000-8000-${hex.padEnd(12, '0').slice(0, 12)}`;
+}
+
+const MONTH_ABBR_SERVER = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function deriveStatementMonthServer(dateStr?: string, fallbackIso?: string): string {
+  if (dateStr) {
+    const s = String(dateStr).trim();
+    let m = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+    if (m) {
+      const mo = m[2].padStart(2, '0');
+      if (Number(mo) >= 1 && Number(mo) <= 12) return `${m[1]}-${mo}`;
+    }
+    m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+    if (m) {
+      const d = parseInt(m[1], 10);
+      let mo = parseInt(m[2], 10);
+      if (mo > 12 && d <= 12) mo = d;
+      const yNum = parseInt(m[3], 10);
+      const y = yNum < 100 ? 2000 + yNum : yNum;
+      if (mo >= 1 && mo <= 12) return `${y}-${String(mo).padStart(2, '0')}`;
+    }
+    const monMatch = s.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\b/i);
+    const yearMatch = s.match(/\b(20\d{2})\b/) || s.match(/(?:^|[\s\-\/.,])(\d{2})$/);
+    if (monMatch) {
+      const idx = MONTH_ABBR_SERVER.indexOf(monMatch[1].slice(0, 3).toLowerCase());
+      if (idx >= 0) {
+        let y = new Date().getFullYear();
+        if (yearMatch) {
+          const yNum = parseInt(yearMatch[1], 10);
+          y = yNum < 100 ? 2000 + yNum : yNum;
+        } else if (fallbackIso) {
+          const fy = parseInt(fallbackIso.slice(0, 4), 10);
+          if (!isNaN(fy)) y = fy;
+        }
+        return `${y}-${String(idx + 1).padStart(2, '0')}`;
+      }
+    }
+  }
+  if (fallbackIso && /^\d{4}-\d{2}/.test(fallbackIso)) {
+    return fallbackIso.slice(0, 7);
+  }
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function assertDbOk(error: { message?: string; code?: string } | null | undefined, context: string) {
+  if (error) {
+    const err = new Error(`Database error (${context}): ${error.message || 'Unknown error'}`);
+    (err as any).code = error.code;
+    throw err;
+  }
+}
+
+
+function signSessionToken(payload: Omit<AuthPayload, 'sid' | 'iat' | 'exp'>, ttlSeconds = 43200): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const sid = crypto.randomUUID();
+  const full: AuthPayload = {
+    ...payload,
+    sid,
+    iat: nowSec,
+    exp: nowSec + ttlSeconds,
+  };
+
+  if (sessionActivityMap.size > 500) {
+    const cutoff = Date.now() - SESSION_IDLE_TIMEOUT_MS;
+    for (const [key, val] of sessionActivityMap.entries()) {
+      if (val.lastActivityAt < cutoff) {
+        sessionActivityMap.delete(key);
+      }
+    }
+  }
+  sessionActivityMap.set(sid, { lastActivityAt: Date.now() });
+
+  const encoded = Buffer.from(JSON.stringify(full)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', RUNTIME_SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifySessionTokenDetailed(
+  token: string,
+  options: { touchActivity?: boolean } = {}
+): { valid: true; payload: AuthPayload } | { valid: false; reason: 'invalid' | 'idle_timeout' | 'revoked' } {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return { valid: false, reason: 'invalid' };
+    const [encoded, sig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', RUNTIME_SESSION_SECRET)
+      .update(encoded)
+      .digest('base64url');
+    if (!safeEqualHex(sig, expectedSig)) return { valid: false, reason: 'invalid' };
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as AuthPayload;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!payload.exp || payload.exp < nowSec || !payload.sid) {
+      return { valid: false, reason: 'invalid' };
+    }
+    const revokedReason = revokedSessionIds.get(payload.sid);
+    if (revokedReason) {
+      return { valid: false, reason: revokedReason };
+    }
+
+    const nowMs = Date.now();
+    const existing = sessionActivityMap.get(payload.sid);
+    if (existing) {
+      if (nowMs - existing.lastActivityAt > SESSION_IDLE_TIMEOUT_MS) {
+        sessionActivityMap.delete(payload.sid);
+        revokedSessionIds.set(payload.sid, 'idle_timeout');
+        return { valid: false, reason: 'idle_timeout' };
+      }
+      if (options.touchActivity !== false) {
+        existing.lastActivityAt = nowMs;
+      }
+    } else {
+      const issuedAtMs = (payload.iat || nowSec) * 1000;
+      if (nowMs - issuedAtMs > SESSION_IDLE_TIMEOUT_MS) {
+        revokedSessionIds.set(payload.sid, 'idle_timeout');
+        return { valid: false, reason: 'idle_timeout' };
+      }
+      if (options.touchActivity !== false) {
+        sessionActivityMap.set(payload.sid, { lastActivityAt: nowMs });
+      }
+    }
+
+    return { valid: true, payload };
+  } catch {
+    return { valid: false, reason: 'invalid' };
+  }
+}
+
+function verifySessionToken(token: string): AuthPayload | null {
+  const result = verifySessionTokenDetailed(token, { touchActivity: true });
+  return result.valid ? result.payload : null;
+}
+
+function isHttpsRequest(req: Request): boolean {
+  const xfProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return Boolean(req.secure || xfProto === 'https');
+}
+
+function setSessionCookie(req: Request, res: Response, token: string) {
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=43200',
+  ];
+  if (isHttpsRequest(req)) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearSessionCookie(req: Request, res: Response) {
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+  ];
+  if (isHttpsRequest(req)) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function extractSessionCredential(req: Request): { token: string | null; viaCookie: boolean } {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const bearer = header.slice(7).trim();
+    if (bearer) return { token: bearer, viaCookie: false };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  if (cookieToken) {
+    return { token: cookieToken, viaCookie: true };
+  }
+  return { token: null, viaCookie: false };
+}
+
+function verifyCsrfForCookieMutation(req: Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  if (String(req.headers['x-requested-with'] || '') === 'SplitBills') return true;
+  const origin = String(req.headers.origin || '').trim();
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim();
+  if (origin && host) {
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function requireAdminAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const { token, viaCookie } = extractSessionCredential(req);
+  if (!token) {
+    res.status(401).json({ error: 'Admin authorization required.' });
+    return;
+  }
+  if (viaCookie && !verifyCsrfForCookieMutation(req)) {
+    res.status(403).json({ error: 'CSRF validation failed.' });
+    return;
+  }
+  const touchActivity = req.headers['x-background-poll'] !== '1';
+  const result = verifySessionTokenDetailed(token, { touchActivity });
+  if (!result.valid || result.payload.role !== 'admin') {
+    if (viaCookie) clearSessionCookie(req, res);
+    if (!result.valid && result.reason === 'idle_timeout') {
+      res.status(401).json({
+        error: 'Session expired after 10 minutes of inactivity. Please sign in again.',
+        reason: 'idle_timeout',
+      });
+      return;
+    }
+    res.status(403).json({ error: 'Invalid or expired admin session.' });
+    return;
+  }
+  req.auth = result.payload;
+  next();
+}
+
+function requireUserAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const { token, viaCookie } = extractSessionCredential(req);
+  if (!token) {
+    res.status(401).json({ error: 'User authentication required.' });
+    return;
+  }
+  if (viaCookie && !verifyCsrfForCookieMutation(req)) {
+    res.status(403).json({ error: 'CSRF validation failed.' });
+    return;
+  }
+  const touchActivity = req.headers['x-background-poll'] !== '1';
+  const result = verifySessionTokenDetailed(token, { touchActivity });
+  if (!result.valid || result.payload.role !== 'user' || !result.payload.personId) {
+    if (viaCookie) clearSessionCookie(req, res);
+    if (!result.valid && result.reason === 'idle_timeout') {
+      res.status(401).json({
+        error: 'Session expired after 10 minutes of inactivity. Please sign in again.',
+        reason: 'idle_timeout',
+      });
+      return;
+    }
+    res.status(403).json({ error: 'Invalid or expired user portal session.' });
+    return;
+  }
+  req.auth = result.payload;
+  next();
+}
+
+function escapeHtml(text: string): string {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatInr(amount: number): string {
+  return `₹${Number(amount || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function resolveAppOrigin(req: Request): string {
+  if (process.env.APP_URL && process.env.APP_URL.trim()) {
+    return process.env.APP_URL.trim().replace(/\/$/, '');
+  }
+  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+  const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || 'localhost:3000';
+  return `${proto.split(',')[0].trim()}://${host.split(',')[0].trim()}`;
+}
+
+async function recordLoginLog(entry: {
+  person_id?: string | null;
+  person_name: string;
+  email: string;
+  role: 'user' | 'admin';
+  status: 'success' | 'failed';
+  method: string;
+  req: Request;
+}) {
+  const row = {
+    id: crypto.randomUUID(),
+    person_id: entry.person_id || null,
+    person_name: entry.person_name,
+    email: entry.email,
+    role: entry.role,
+    status: entry.status,
+    method: entry.method,
+    ip_address: String(entry.req.headers['x-forwarded-for'] || entry.req.ip || '').split(',')[0].trim(),
+    user_agent: String(entry.req.headers['user-agent'] || '').slice(0, 180),
+    created_at: new Date().toISOString(),
+  };
+
+  memoryStore.loginLogs = [row, ...memoryStore.loginLogs].slice(0, 200);
+  const status = await checkSupabaseReachability();
+  if (status.reachable && status.client) {
+    try {
+      const { error } = await status.client.from('login_logs').insert([row]);
+      if (error && !isNetworkTransportError(error)) {
+        console.warn('Supabase login_logs insert error:', error.message);
+      }
+    } catch {}
+  }
+  return row;
+}
+
+function getEnvAdminEmail(): string {
+  return (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+}
+
+function getEffectiveAdminEmail(stateSettings?: { admin_email?: string }): string {
+  return (
+    getEnvAdminEmail() ||
+    (memoryStore.adminAuth?.email || '').trim().toLowerCase() ||
+    (memoryStore.claimedAdminEmail || '').trim().toLowerCase() ||
+    (stateSettings?.admin_email || '').trim().toLowerCase() ||
+    (memoryStore.settings.admin_email || '').trim().toLowerCase()
+  );
+}
+
+async function saveAdminAuthRecord(record: AdminAuthRecord, updateGeneralEmail = false): Promise<void> {
+  memoryStore.adminAuth = record;
+  memoryStore.claimedAdminEmail = record.email;
+  if (updateGeneralEmail) {
+    memoryStore.settings = { ...memoryStore.settings, admin_email: record.email };
+  }
+  const status = await checkSupabaseReachability();
+  if (status.reachable && status.client) {
+    try {
+      const rows: any[] = [
+        {
+          key: 'admin_auth',
+          value: record,
+          updated_at: new Date().toISOString(),
+        },
+      ];
+      if (updateGeneralEmail) {
+        rows.push({
+          key: 'general',
+          value: memoryStore.settings,
+          updated_at: new Date().toISOString(),
+        });
+      }
+      const { error } = await status.client.from('app_settings').upsert(rows);
+      if (error && !isNetworkTransportError(error)) {
+        console.warn('Supabase admin_auth upsert error:', error.message);
+      }
+    } catch {}
+  }
+}
+
+async function saveAdminMfaChallenge(challenge: AdminMfaChallenge): Promise<void> {
+  if (memoryStore.adminMfaChallenges.size > 100) {
+    const oldestKey = memoryStore.adminMfaChallenges.keys().next().value;
+    if (oldestKey) memoryStore.adminMfaChallenges.delete(oldestKey);
+  }
+  memoryStore.adminMfaChallenges.set(challenge.id, challenge);
+  const status = await checkSupabaseReachability();
+  if (status.reachable && status.client) {
+    try {
+      const { error } = await status.client.from('app_settings').upsert([
+        {
+          key: `admin_mfa_${challenge.id}`,
+          value: challenge,
+          updated_at: new Date().toISOString(),
+        },
+      ]);
+      if (error && !isNetworkTransportError(error)) {
+        console.warn('Supabase MFA challenge persist error:', error.message);
+      }
+    } catch {}
+  }
+}
+
+async function loadAdminMfaChallenge(challengeId: string): Promise<AdminMfaChallenge | null> {
+  const inMem = memoryStore.adminMfaChallenges.get(challengeId);
+  if (inMem) return inMem;
+  const status = await checkSupabaseReachability();
+  const sb = status.reachable ? status.client : null;
+  if (sb) {
+    try {
+      const { data } = await sb
+        .from('app_settings')
+        .select('value')
+        .eq('key', `admin_mfa_${challengeId}`)
+        .maybeSingle();
+      if (data?.value) {
+        const loaded = data.value as AdminMfaChallenge;
+        memoryStore.adminMfaChallenges.set(challengeId, loaded);
+        return loaded;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+async function sendAndLogEmail(params: {
+  type:
+    | 'invite_otp'
+    | 'payment_marked_alert'
+    | 'payment_approved'
+    | 'payment_rejected'
+    | 'direct_paid'
+    | 'admin_mfa_otp';
+  mailerChannel?: 'otp' | 'notify';
+  recipientEmail: string;
+  recipientName?: string;
+  subject: string;
+  html: string;
+  plainMessage: string;
+  relatedPersonId?: string | null;
+  relatedRequestId?: string | null;
+}) {
+  const apiKey = cleanEnvValue(process.env.RESEND_API_KEY);
+  const channel: 'otp' | 'notify' =
+    params.mailerChannel ||
+    (params.type === 'admin_mfa_otp' ? 'otp' : 'notify');
+
+  const otpMailerFrom =
+    cleanEnvValue(process.env.OTP_Mailer) ||
+    cleanEnvValue(process.env.OTP_MAILER) ||
+    cleanEnvValue(process.env.RESEND_FROM_EMAIL) ||
+    'SplitBills <onboarding@resend.dev>';
+
+  const notifyMailerFrom =
+    cleanEnvValue(process.env.Notify_Mailer) ||
+    cleanEnvValue(process.env.NOTIFY_MAILER) ||
+    otpMailerFrom;
+
+  const fromEmail = channel === 'otp' ? otpMailerFrom : notifyMailerFrom;
+
+  let deliveryStatus: 'sent' | 'simulated' | 'failed' = 'simulated';
+  let providerId: string | undefined;
+  let errorMessage: string | undefined;
+
+  if (apiKey && params.recipientEmail) {
+    try {
+      const resend = new Resend(apiKey);
+      const result = await resend.emails.send({
+        from: fromEmail,
+        to: [params.recipientEmail],
+        subject: params.subject,
+        html: params.html,
+      });
+      if (result.error) {
+        deliveryStatus = 'failed';
+        errorMessage = result.error.message;
+      } else {
+        deliveryStatus = 'sent';
+        providerId = result.data?.id;
+      }
+    } catch (err: any) {
+      deliveryStatus = 'failed';
+      errorMessage = err?.message || 'Resend API request failed';
+    }
+  } else if (!params.recipientEmail) {
+    deliveryStatus = 'failed';
+    errorMessage = 'No recipient email address configured';
+  }
+
+  const logRow = {
+    id: crypto.randomUUID(),
+    type: params.type,
+    recipient_email: params.recipientEmail || 'not-configured',
+    recipient_name: params.recipientName || null,
+    subject: params.subject,
+    message: params.plainMessage,
+    delivery_status: deliveryStatus,
+    provider_id: providerId || null,
+    error_message: errorMessage || null,
+    related_person_id: params.relatedPersonId || null,
+    related_request_id: params.relatedRequestId || null,
+    is_read: params.type !== 'payment_marked_alert',
+    created_at: new Date().toISOString(),
+  };
+
+  memoryStore.notificationLogs = [logRow, ...memoryStore.notificationLogs].slice(0, 300);
+
+  const status = await checkSupabaseReachability();
+  if (status.reachable && status.client) {
+    try {
+      const { error } = await status.client.from('notifications_log').insert([logRow]);
+      if (error && !isNetworkTransportError(error)) {
+        console.warn('Supabase notifications_log insert error:', error.message);
+      }
+    } catch {}
+  }
+
+  return logRow;
+}
+
+async function loadStateFromDbOrMemory() {
+  const status = await checkSupabaseReachability();
+  const candidates = getSupabaseCandidates();
+  const supabaseHostHint = candidates[0] ? maskHostHint(candidates[0].url) : '';
+  if (!status.configured) {
+    return {
+      cards: memoryStore.cards,
+      people: memoryStore.people,
+      bills: memoryStore.bills,
+      transactions: memoryStore.transactions,
+      paymentRequests: memoryStore.paymentRequests,
+      loginLogs: memoryStore.loginLogs,
+      notificationLogs: memoryStore.notificationLogs,
+      settings: memoryStore.settings,
+      supabaseConfigured: false,
+      supabaseHostHint: '',
+      supabaseDiagnostic: 'not_configured',
+      dbHealthy: true,
+      dbErrors: [] as string[],
+    };
+  }
+
+  if (!status.reachable || !status.client) {
+    return {
+      cards: memoryStore.cards,
+      people: memoryStore.people,
+      bills: memoryStore.bills,
+      transactions: memoryStore.transactions,
+      paymentRequests: memoryStore.paymentRequests,
+      loginLogs: memoryStore.loginLogs,
+      notificationLogs: memoryStore.notificationLogs,
+      settings: memoryStore.settings,
+      supabaseConfigured: true,
+      supabaseHostHint,
+      supabaseDiagnostic: status.diagnostic,
+      dbHealthy: false,
+      dbErrors: [status.message],
+    };
+  }
+
+  const sb = status.client;
+  const dbErrors: string[] = [];
+  try {
+    const [cardsRes, peopleRes, billsRes, txRes, assignRes, reqRes, loginRes, notifRes, settingsRes] =
+      await Promise.all([
+        sb.from('cards').select('*').order('created_at', { ascending: true }),
+        sb.from('people').select('*').order('name', { ascending: true }),
+        sb.from('uploaded_bills').select('*').order('uploaded_at', { ascending: false }),
+        sb.from('transactions').select('*').order('date', { ascending: false }),
+        sb.from('transaction_assignments').select('transaction_id, person_id'),
+        sb.from('payment_requests').select('*').order('created_at', { ascending: false }),
+        sb.from('login_logs').select('*').order('created_at', { ascending: false }).limit(100),
+        sb.from('notifications_log').select('*').order('created_at', { ascending: false }).limit(150),
+        sb.from('app_settings').select('key, value'),
+      ]);
+
+    const rawErrors = [
+      cardsRes.error && `cards: ${cardsRes.error.message}`,
+      peopleRes.error && `people: ${peopleRes.error.message}`,
+      billsRes.error && `uploaded_bills: ${billsRes.error.message}`,
+      txRes.error && `transactions: ${txRes.error.message}`,
+      assignRes.error && `transaction_assignments: ${assignRes.error.message}`,
+      reqRes.error && `payment_requests: ${reqRes.error.message}`,
+      loginRes.error && `login_logs: ${loginRes.error.message}`,
+      notifRes.error && `notifications_log: ${notifRes.error.message}`,
+      settingsRes.error && `app_settings: ${settingsRes.error.message}`,
+    ].filter(Boolean) as string[];
+
+    if (rawErrors.some((msg) => isNetworkTransportError(msg))) {
+      await checkSupabaseReachability(true);
+      dbErrors.push(reachabilityCache.message || 'Supabase database is unreachable.');
+    } else {
+      dbErrors.push(...rawErrors);
+    }
+
+    const cards = !cardsRes.error ? cardsRes.data || [] : memoryStore.cards;
+    const people = !peopleRes.error ? peopleRes.data || [] : memoryStore.people;
+    const bills = !billsRes.error
+      ? (billsRes.data || []).map((b: any) => ({
+          ...b,
+          total_debits: Number(b.total_debits || 0),
+          transaction_count: Number(b.transaction_count || 0),
+          statement_month: b.statement_month || deriveStatementMonthServer(undefined, b.uploaded_at),
+        }))
+      : memoryStore.bills;
+
+    const peopleMap = new Map<string, string>(people.map((p: any) => [p.id, p.name]));
+    const assignMap = new Map<string, string>(
+      (!assignRes.error ? assignRes.data || [] : []).map((a: any) => [a.transaction_id, a.person_id])
+    );
+
+    const transactions = !txRes.error
+      ? (txRes.data || []).map((t: any) => {
+          const pid = assignMap.get(t.id) || t.cost_to_person_id || null;
+          return {
+            ...t,
+            amount: Number(t.amount),
+            statement_month: t.statement_month || deriveStatementMonthServer(t.date, t.created_at),
+            cost_to_person_id: pid,
+            cost_to_person_name: pid ? peopleMap.get(pid) || null : null,
+            payment_status: t.payment_status || 'pending',
+          };
+        })
+      : memoryStore.transactions;
+
+    let settings = { ...memoryStore.settings };
+    if (!settingsRes.error && settingsRes.data) {
+      const general = settingsRes.data.find((r: any) => r.key === 'general');
+      if (general?.value) {
+        settings = {
+          upi_id:
+            general.value.upi_id !== undefined ? String(general.value.upi_id) : settings.upi_id,
+          upi_name:
+            general.value.upi_name !== undefined
+              ? String(general.value.upi_name)
+              : settings.upi_name,
+          admin_email:
+            general.value.admin_email !== undefined
+              ? String(general.value.admin_email)
+              : settings.admin_email,
+        };
+      }
+      const adminAuthRow = settingsRes.data.find((r: any) => r.key === 'admin_auth');
+      if (adminAuthRow?.value?.email) {
+        const stored = adminAuthRow.value as Partial<AdminAuthRecord>;
+        if (!memoryStore.claimedAdminEmail) {
+          memoryStore.claimedAdminEmail = String(stored.email).trim().toLowerCase();
+        }
+        if (stored.totpSecret && !memoryStore.adminAuth) {
+          memoryStore.adminAuth = {
+            email: String(stored.email).trim().toLowerCase(),
+            totpSecret: String(stored.totpSecret),
+            totpVerified: Boolean(stored.totpVerified),
+            recoveryCodeHashes: Array.isArray(stored.recoveryCodeHashes)
+              ? stored.recoveryCodeHashes
+              : [],
+            lastTotpStep: Number(stored.lastTotpStep || -1),
+          };
+        }
+      }
+    }
+
+    const paymentRequests = !reqRes.error ? reqRes.data || [] : memoryStore.paymentRequests;
+    const loginLogs = !loginRes.error ? loginRes.data || [] : memoryStore.loginLogs;
+    const notificationLogs = !notifRes.error ? notifRes.data || [] : memoryStore.notificationLogs;
+
+    memoryStore.cards = cards;
+    memoryStore.people = people;
+    memoryStore.bills = bills;
+    memoryStore.transactions = transactions;
+    memoryStore.paymentRequests = paymentRequests;
+    memoryStore.loginLogs = loginLogs;
+    memoryStore.notificationLogs = notificationLogs;
+    memoryStore.settings = settings;
+
+    return {
+      cards,
+      people,
+      bills,
+      transactions,
+      paymentRequests,
+      loginLogs,
+      notificationLogs,
+      settings,
+      supabaseConfigured: true,
+      supabaseHostHint,
+      supabaseDiagnostic: dbErrors.length === 0 ? 'ok' : 'schema_or_query_error',
+      dbHealthy: dbErrors.length === 0,
+      dbErrors,
+    };
+  } catch (err: any) {
+    dbErrors.push(err?.message || 'Supabase connection failed');
+    console.warn('loadStateFromDbOrMemory fallback:', err);
+    return {
+      cards: memoryStore.cards,
+      people: memoryStore.people,
+      bills: memoryStore.bills,
+      transactions: memoryStore.transactions,
+      paymentRequests: memoryStore.paymentRequests,
+      loginLogs: memoryStore.loginLogs,
+      notificationLogs: memoryStore.notificationLogs,
+      settings: memoryStore.settings,
+      supabaseConfigured: true,
+      supabaseHostHint,
+      supabaseDiagnostic: 'query_error',
+      dbHealthy: false,
+      dbErrors,
+    };
+  }
+}
+
+export function createApiApp() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '10mb' }));
+
+  /* =========================================================
+     HEALTH & PUBLIC NON-SENSITIVE CONFIG
+  ========================================================= */
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    const status = await checkSupabaseReachability(true);
+    res.json({
+      ok: true,
+      resendConfigured: Boolean(cleanEnvValue(process.env.RESEND_API_KEY)),
+      otpMailerConfigured: Boolean(
+        cleanEnvValue(process.env.OTP_Mailer) ||
+          cleanEnvValue(process.env.OTP_MAILER) ||
+          cleanEnvValue(process.env.RESEND_FROM_EMAIL)
+      ),
+      notifyMailerConfigured: Boolean(
+        cleanEnvValue(process.env.Notify_Mailer) ||
+          cleanEnvValue(process.env.NOTIFY_MAILER)
+      ),
+      supabaseConfigured: status.configured,
+      supabaseReachable: status.reachable,
+      supabaseDiagnostic: status.diagnostic,
+    });
+  });
+
+  /* =========================================================
+     SESSION RESTORE, IDLE HEARTBEAT & LOGOUT
+  ========================================================= */
+  app.get('/api/auth/session', (req: Request, res: Response) => {
+    const { token, viaCookie } = extractSessionCredential(req);
+    if (!token) {
+      res.json({ authenticated: false, reason: 'unauthenticated' });
+      return;
+    }
+
+    const result = verifySessionTokenDetailed(token, { touchActivity: true });
+    if (!result.valid) {
+      if (viaCookie) clearSessionCookie(req, res);
+      res.json({ authenticated: false, reason: result.reason });
+      return;
+    }
+
+    // Re-issue cookie sliding Max-Age on restore
+    setSessionCookie(req, res, token);
+
+    if (result.payload.role === 'admin') {
+      res.json({
+        authenticated: true,
+        role: 'admin',
+        token,
+        email: result.payload.email || '',
+        idleTimeoutSeconds: Math.floor(SESSION_IDLE_TIMEOUT_MS / 1000),
+      });
+      return;
+    }
+
+    res.json({
+      authenticated: true,
+      role: 'user',
+      token,
+      user: {
+        personId: result.payload.personId || '',
+        name: result.payload.name || 'Member',
+        email: result.payload.email || '',
+      },
+      idleTimeoutSeconds: Math.floor(SESSION_IDLE_TIMEOUT_MS / 1000),
+    });
+  });
+
+  app.post('/api/auth/ping', (req: Request, res: Response) => {
+    const { token, viaCookie } = extractSessionCredential(req);
+    if (!token) {
+      res.status(401).json({ error: 'Authentication required.', reason: 'unauthenticated' });
+      return;
+    }
+    if (viaCookie && !verifyCsrfForCookieMutation(req)) {
+      res.status(403).json({ error: 'CSRF validation failed.' });
+      return;
+    }
+    const result = verifySessionTokenDetailed(token, { touchActivity: true });
+    if (!result.valid) {
+      if (viaCookie) clearSessionCookie(req, res);
+      res.status(401).json({
+        error:
+          result.reason === 'idle_timeout'
+            ? 'Session expired after 10 minutes of inactivity. Please sign in again.'
+            : 'Invalid or expired session.',
+        reason: result.reason,
+      });
+      return;
+    }
+    res.json({ ok: true, expiresInSeconds: Math.floor(SESSION_IDLE_TIMEOUT_MS / 1000) });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const { token, viaCookie } = extractSessionCredential(req);
+    if (viaCookie && !verifyCsrfForCookieMutation(req)) {
+      res.status(403).json({ error: 'CSRF validation failed.' });
+      return;
+    }
+    if (token) {
+      const result = verifySessionTokenDetailed(token, { touchActivity: false });
+      if (result.valid) {
+        revokedSessionIds.set(result.payload.sid, 'revoked');
+        sessionActivityMap.delete(result.payload.sid);
+      }
+    }
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/public/settings', async (_req: Request, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    res.json({
+      upi_id: state.settings.upi_id || '',
+      upi_name: state.settings.upi_name || 'SplitBills Admin',
+    });
+  });
+
+  app.get('/api/public/summary-status', async (_req: Request, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    res.json({
+      paymentUpdates: state.transactions.map((t: any) => ({
+        id: t.id,
+        payment_status: t.payment_status || 'pending',
+        payment_request_id: t.payment_request_id || null,
+        paid_at: t.paid_at || null,
+      })),
+      paymentRequests: state.paymentRequests,
+    });
+  });
+
+  /* =========================================================
+     ADMIN AUTH: EMAIL ID + EMAIL OTP + TOTP MFA
+  ========================================================= */
+  async function startAdminOtpChallenge(params: {
+    email: string;
+    req: Request;
+    res: Response;
+    isFirstSetup?: boolean;
+  }) {
+    const resendReady = Boolean(process.env.RESEND_API_KEY?.trim());
+    let plainRecoveryCodes: string[] | undefined;
+
+    if (!memoryStore.adminAuth || memoryStore.adminAuth.email !== params.email) {
+      const rec = generateRecoveryCodes(6);
+      plainRecoveryCodes = rec.plain;
+      await saveAdminAuthRecord(
+        {
+          email: params.email,
+          totpSecret: generateBase32Secret(20),
+          totpVerified: false,
+          recoveryCodeHashes: rec.hashes,
+          lastTotpStep: -1,
+        },
+        Boolean(params.isFirstSetup)
+      );
+    } else if (!memoryStore.adminAuth.totpVerified) {
+      // Regenerate fresh recovery codes for unverified enrollment session
+      const rec = generateRecoveryCodes(6);
+      plainRecoveryCodes = rec.plain;
+      await saveAdminAuthRecord({
+        ...memoryStore.adminAuth,
+        recoveryCodeHashes: rec.hashes,
+      });
+    }
+
+    const authRec = memoryStore.adminAuth!;
+    const challengeId = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
+
+    if (!resendReady) {
+      const challenge: AdminMfaChallenge = {
+        id: challengeId,
+        email: params.email,
+        otp_hash: '',
+        email_otp_required: false,
+        email_otp_verified: true,
+        attempts: 0,
+        used: false,
+        expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        last_sent_at: nowIso,
+        pending_recovery_codes: !authRec.totpVerified ? plainRecoveryCodes : undefined,
+      };
+      await saveAdminMfaChallenge(challenge);
+
+      params.res.json({
+        challengeId,
+        maskedEmail: maskEmail(params.email),
+        emailOtpRequired: false,
+        emailOtpVerified: true,
+        totpEnrolled: authRec.totpVerified,
+        totpSetupRequired: !authRec.totpVerified,
+        otpauthUri: !authRec.totpVerified ? buildOtpauthUri(params.email, authRec.totpSecret) : undefined,
+        manualSecret: !authRec.totpVerified ? authRec.totpSecret : undefined,
+        recoveryCodes: !authRec.totpVerified ? plainRecoveryCodes : undefined,
+        mfaStandby: true,
+      });
+      return;
+    }
+
+    const otp = String(crypto.randomInt(100000, 999999));
+    const challenge: AdminMfaChallenge = {
+      id: challengeId,
+      email: params.email,
+      otp_hash: sha256(otp),
+      email_otp_required: true,
+      email_otp_verified: false,
+      attempts: 0,
+      used: false,
+      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      last_sent_at: nowIso,
+      pending_recovery_codes: !authRec.totpVerified ? plainRecoveryCodes : undefined,
+    };
+    await saveAdminMfaChallenge(challenge);
+
+    const log = await sendAndLogEmail({
+      type: 'admin_mfa_otp',
+      recipientEmail: params.email,
+      recipientName: 'SplitBills Admin',
+      subject: `SplitBills Admin Verification OTP: ${otp}`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
+          <h2 style="margin:0 0 8px;color:#0f172a;">SplitBills Admin Login OTP</h2>
+          <p style="color:#475569;font-size:14px;line-height:1.6;">
+            Enter this 6-digit Email OTP along with your Authenticator MFA code to sign in as Admin on SplitBills:
+          </p>
+          <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:18px 0;text-align:center;">
+            <div style="font-size:30px;font-weight:700;letter-spacing:8px;color:#0f172a;">${otp}</div>
+          </div>
+          <p style="color:#64748b;font-size:12px;line-height:1.5;">
+            This OTP expires in 10 minutes. Never share this code with anyone.
+          </p>
+        </div>
+      `,
+      plainMessage: `Admin login Email OTP dispatched to ${maskEmail(params.email)}.`,
+    });
+
+    if (log.delivery_status === 'failed') {
+      params.res.status(502).json({
+        error: `Could not deliver Admin Email OTP (${log.error_message || 'Resend error'}).`,
+      });
+      return;
+    }
+
+    params.res.json({
+      challengeId,
+      maskedEmail: maskEmail(params.email),
+      emailOtpRequired: true,
+      emailOtpVerified: false,
+      totpEnrolled: authRec.totpVerified,
+      totpSetupRequired: !authRec.totpVerified,
+    });
+  }
+
+  app.get('/api/admin/status', async (_req: Request, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    const configuredEmail = getEffectiveAdminEmail(state.settings);
+    const resendConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
+    const totpEnrolled = Boolean(memoryStore.adminAuth?.totpVerified);
+    res.json({
+      configured: Boolean(configuredEmail),
+      needsSetup: !configuredEmail,
+      hasAdminEmail: Boolean(configuredEmail),
+      totpEnrolled,
+      resendConfigured,
+    });
+  });
+
+  app.post('/api/admin/setup', async (req: Request, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    const existingEmail = getEffectiveAdminEmail(state.settings);
+    if (existingEmail) {
+      res.status(409).json({ error: 'Admin email is already configured. Please sign in.' });
+      return;
+    }
+
+    const { email } = req.body || {};
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!cleanEmail || !isValidEmail(cleanEmail)) {
+      res.status(400).json({ error: 'Please enter a valid Admin email address.' });
+      return;
+    }
+
+    await startAdminOtpChallenge({ email: cleanEmail, req, res, isFirstSetup: true });
+  });
+
+  app.post('/api/admin/login/request-otp', async (req: Request, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    const { email } = req.body || {};
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!cleanEmail || !isValidEmail(cleanEmail)) {
+      res.status(400).json({ error: 'Please enter a valid Admin email address.' });
+      return;
+    }
+
+    const configuredEmail = getEffectiveAdminEmail(state.settings);
+    if (!configuredEmail) {
+      res.status(409).json({ error: 'Admin email has not been set up yet.', needsSetup: true });
+      return;
+    }
+
+    const emailMatches = safeEqualHex(sha256(cleanEmail), sha256(configuredEmail));
+    if (!emailMatches) {
+      await recordLoginLog({
+        person_name: 'Admin',
+        email: cleanEmail,
+        role: 'admin',
+        status: 'failed',
+        method: 'admin_email_check',
+        req,
+      });
+      res.status(401).json({ error: 'Email does not match the configured Admin email address.' });
+      return;
+    }
+
+    await startAdminOtpChallenge({ email: configuredEmail, req, res });
+  });
+
+  app.post('/api/admin/login/verify-email-otp', async (req: Request, res: Response) => {
+    const { challengeId, emailOtp } = req.body || {};
+    if (!challengeId || !emailOtp || typeof challengeId !== 'string' || typeof emailOtp !== 'string') {
+      res.status(400).json({ error: 'Challenge ID and 6-digit Email OTP are required.' });
+      return;
+    }
+
+    const challenge = await loadAdminMfaChallenge(challengeId.trim());
+    if (!challenge || challenge.used || new Date(challenge.expires_at).getTime() <= Date.now()) {
+      res.status(401).json({ error: 'Verification session expired. Please request a new OTP.' });
+      return;
+    }
+    if (challenge.attempts >= 5) {
+      res.status(429).json({ error: 'Too many invalid attempts. Please restart Admin sign-in.' });
+      return;
+    }
+
+    if (challenge.email_otp_required && !challenge.email_otp_verified) {
+      const ok = safeEqualHex(sha256(emailOtp.replace(/\s+/g, '').trim()), challenge.otp_hash);
+      if (!ok) {
+        challenge.attempts += 1;
+        await saveAdminMfaChallenge(challenge);
+        await recordLoginLog({
+          person_name: 'Admin',
+          email: challenge.email,
+          role: 'admin',
+          status: 'failed',
+          method: 'admin_email_otp',
+          req,
+        });
+        res.status(401).json({ error: 'Incorrect Email OTP. Check your inbox and try again.' });
+        return;
+      }
+      challenge.email_otp_verified = true;
+      await saveAdminMfaChallenge(challenge);
+    }
+
+    await loadStateFromDbOrMemory();
+    const authRec = memoryStore.adminAuth;
+    if (!authRec) {
+      res.status(409).json({ error: 'Admin authenticator enrollment missing. Please restart sign-in.' });
+      return;
+    }
+
+    res.json({
+      challengeId: challenge.id,
+      emailOtpVerified: true,
+      totpEnrolled: authRec.totpVerified,
+      totpSetupRequired: !authRec.totpVerified,
+      otpauthUri: !authRec.totpVerified ? buildOtpauthUri(challenge.email, authRec.totpSecret) : undefined,
+      manualSecret: !authRec.totpVerified ? authRec.totpSecret : undefined,
+      recoveryCodes: !authRec.totpVerified ? challenge.pending_recovery_codes : undefined,
+    });
+  });
+
+  app.post('/api/admin/login/verify', async (req: Request, res: Response) => {
+    const { challengeId, emailOtp, mfaCode } = req.body || {};
+    if (!challengeId || !mfaCode || typeof challengeId !== 'string' || typeof mfaCode !== 'string') {
+      res.status(400).json({ error: 'Challenge ID and Authenticator MFA code are required.' });
+      return;
+    }
+
+    const challenge = await loadAdminMfaChallenge(challengeId.trim());
+    if (!challenge || challenge.used || new Date(challenge.expires_at).getTime() <= Date.now()) {
+      res.status(401).json({ error: 'Login challenge expired. Please sign in again.' });
+      return;
+    }
+    if (challenge.attempts >= 5) {
+      res.status(429).json({ error: 'Too many invalid verification attempts. Please start again.' });
+      return;
+    }
+
+    if (challenge.email_otp_required && !challenge.email_otp_verified) {
+      if (!emailOtp || typeof emailOtp !== 'string') {
+        res.status(400).json({ error: '6-digit Email OTP is required.' });
+        return;
+      }
+      const otpOk = safeEqualHex(sha256(emailOtp.replace(/\s+/g, '').trim()), challenge.otp_hash);
+      if (!otpOk) {
+        challenge.attempts += 1;
+        await saveAdminMfaChallenge(challenge);
+        await recordLoginLog({
+          person_name: 'Admin',
+          email: challenge.email,
+          role: 'admin',
+          status: 'failed',
+          method: 'admin_email_otp',
+          req,
+        });
+        res.status(401).json({ error: 'Incorrect Email OTP. Check your inbox and try again.' });
+        return;
+      }
+      challenge.email_otp_verified = true;
+    }
+
+    await loadStateFromDbOrMemory();
+    const authRec = memoryStore.adminAuth;
+    if (!authRec || !authRec.totpSecret) {
+      res.status(409).json({ error: 'MFA setup is missing. Please restart Admin setup.' });
+      return;
+    }
+
+    const cleanMfa = mfaCode.trim();
+    const totpCheck = verifyTotpCode(authRec.totpSecret, cleanMfa, authRec.lastTotpStep);
+    let usedRecoveryIdx = -1;
+
+    if (!totpCheck.valid) {
+      const normalizedRecovery = cleanMfa.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      if (normalizedRecovery.length === 8) {
+        const recHash = sha256(normalizedRecovery);
+        usedRecoveryIdx = authRec.recoveryCodeHashes.findIndex((h) => safeEqualHex(h, recHash));
+      }
+    }
+
+    if (!totpCheck.valid && usedRecoveryIdx === -1) {
+      challenge.attempts += 1;
+      await saveAdminMfaChallenge(challenge);
+      await recordLoginLog({
+        person_name: 'Admin',
+        email: challenge.email,
+        role: 'admin',
+        status: 'failed',
+        method: challenge.email_otp_required ? 'admin_email_otp_and_totp_mfa' : 'admin_totp_mfa',
+        req,
+      });
+      res.status(401).json({ error: 'Invalid 6-digit Authenticator MFA code or recovery code.' });
+      return;
+    }
+
+    challenge.used = true;
+    delete challenge.pending_recovery_codes;
+    await saveAdminMfaChallenge(challenge);
+
+    const nextRecoveryHashes =
+      usedRecoveryIdx >= 0
+        ? authRec.recoveryCodeHashes.filter((_, idx) => idx !== usedRecoveryIdx)
+        : authRec.recoveryCodeHashes;
+
+    await saveAdminAuthRecord({
+      ...authRec,
+      totpVerified: true,
+      recoveryCodeHashes: nextRecoveryHashes,
+      lastTotpStep:
+        totpCheck.valid && totpCheck.matchedStep !== undefined
+          ? totpCheck.matchedStep
+          : authRec.lastTotpStep,
+    });
+
+    const token = signSessionToken({ role: 'admin', name: 'Admin', email: challenge.email });
+    setSessionCookie(req, res, token);
+    await recordLoginLog({
+      person_name: 'Admin',
+      email: challenge.email,
+      role: 'admin',
+      status: 'success',
+      method: challenge.email_otp_required
+        ? 'admin_email_otp_and_totp_mfa'
+        : 'admin_email_and_totp_mfa',
+      req,
+    });
+    res.json({ token, email: challenge.email });
+  });
+
+  app.post('/api/admin/login/resend-otp', async (req: Request, res: Response) => {
+    const { challengeId } = req.body || {};
+    if (!challengeId || typeof challengeId !== 'string') {
+      res.status(400).json({ error: 'Challenge ID is required.' });
+      return;
+    }
+
+    const challenge = await loadAdminMfaChallenge(challengeId.trim());
+    if (!challenge || challenge.used || new Date(challenge.expires_at).getTime() <= Date.now()) {
+      res.status(401).json({ error: 'Login session expired. Please re-enter your Admin email.' });
+      return;
+    }
+    if (!challenge.email_otp_required) {
+      res.status(400).json({ error: 'Email OTP is in standby until RESEND_API_KEY is configured.' });
+      return;
+    }
+
+    const elapsed = Date.now() - new Date(challenge.last_sent_at).getTime();
+    if (elapsed < 25000) {
+      res.status(429).json({ error: 'Please wait a few seconds before requesting another OTP.' });
+      return;
+    }
+
+    const otp = String(crypto.randomInt(100000, 999999));
+    challenge.otp_hash = sha256(otp);
+    challenge.attempts = 0;
+    challenge.email_otp_verified = false;
+    challenge.last_sent_at = new Date().toISOString();
+    challenge.expires_at = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    await saveAdminMfaChallenge(challenge);
+
+    const log = await sendAndLogEmail({
+      type: 'admin_mfa_otp',
+      recipientEmail: challenge.email,
+      recipientName: 'SplitBills Admin',
+      subject: `SplitBills Admin Verification OTP: ${otp}`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
+          <h2 style="margin:0 0 8px;color:#0f172a;">New SplitBills Admin OTP</h2>
+          <p style="color:#475569;font-size:14px;">Enter this 6-digit Email OTP along with your Authenticator MFA code:</p>
+          <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:18px 0;text-align:center;">
+            <div style="font-size:30px;font-weight:700;letter-spacing:8px;color:#0f172a;">${otp}</div>
+          </div>
+          <p style="color:#64748b;font-size:12px;">Expires in 10 minutes.</p>
+        </div>
+      `,
+      plainMessage: `Resent Admin Email OTP to ${maskEmail(challenge.email)}.`,
+    });
+
+    if (log.delivery_status === 'failed') {
+      res.status(502).json({ error: log.error_message || 'Failed to resend Email OTP.' });
+      return;
+    }
+
+    res.json({ ok: true, maskedEmail: maskEmail(challenge.email) });
+  });
+
+  app.get('/api/admin/mfa/status', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    const email = getEffectiveAdminEmail(state.settings) || req.auth?.email || '';
+    res.json({
+      email,
+      totpEnrolled: Boolean(memoryStore.adminAuth?.totpVerified),
+      remainingRecoveryCodes: memoryStore.adminAuth?.recoveryCodeHashes?.length || 0,
+      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
+    });
+  });
+
+  app.post('/api/admin/mfa/rotate', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    const email = getEffectiveAdminEmail(state.settings) || req.auth?.email || '';
+    if (!email) {
+      res.status(400).json({ error: 'Admin email is not configured.' });
+      return;
+    }
+    const newSecret = generateBase32Secret(20);
+    const rec = generateRecoveryCodes(6);
+    await saveAdminAuthRecord({
+      email,
+      totpSecret: newSecret,
+      totpVerified: true,
+      recoveryCodeHashes: rec.hashes,
+      lastTotpStep: -1,
+    });
+    res.json({
+      otpauthUri: buildOtpauthUri(email, newSecret),
+      manualSecret: newSecret,
+      recoveryCodes: rec.plain,
+    });
+  });
+
+  /* =========================================================
+     ADMIN LIVE DATABASE READ / WRITE ENDPOINTS
+  ========================================================= */
+  app.get('/api/admin/workspace', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    res.json(state);
+  });
+
+  app.post('/api/admin/cards', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { id, issuer, card_name, network, bill_due_date, statement_date, last_4_digits } = req.body || {};
+      if (!issuer || !card_name || !network || !bill_due_date || !statement_date) {
+        res.status(400).json({ error: 'All required card fields must be filled.' });
+        return;
+      }
+      const cleanLast4 = last_4_digits ? String(last_4_digits).trim() : '';
+      if (cleanLast4 && !/^\d{4}$/.test(cleanLast4)) {
+        res.status(400).json({ error: 'Last 4 digits must be exactly 4 numerical digits.' });
+        return;
+      }
+
+      const state = await loadStateFromDbOrMemory();
+      const targetId = id ? toValidUuid(String(id)) : crypto.randomUUID();
+      const existing = state.cards.find((c: any) => c.id === targetId);
+      const isEditing = Boolean(existing);
+      const duplicate = state.cards.find(
+        (c: any) =>
+          c.id !== targetId &&
+          String(c.issuer).trim().toLowerCase() === String(issuer).trim().toLowerCase() &&
+          String(c.card_name).trim().toLowerCase() === String(card_name).trim().toLowerCase()
+      );
+      if (duplicate) {
+        res.status(409).json({
+          error: `A card with issuer "${String(issuer).trim()}" and name "${String(card_name).trim()}" already exists.`,
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const record = {
+        id: targetId,
+        issuer: String(issuer).trim(),
+        card_name: String(card_name).trim(),
+        network: String(network).trim(),
+        bill_due_date: String(bill_due_date).trim(),
+        statement_date: String(statement_date).trim(),
+        last_4_digits: cleanLast4 || null,
+        created_at: isEditing && existing?.created_at ? existing.created_at : now,
+        updated_at: now,
+      };
+
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error } = await sb.from('cards').upsert([record]);
+        assertDbOk(error, 'cards upsert');
+      }
+
+      memoryStore.cards = memoryStore.cards.some((c) => c.id === targetId)
+        ? memoryStore.cards.map((c) => (c.id === targetId ? record : c))
+        : [...memoryStore.cards, record];
+
+      res.json({
+        card: {
+          ...record,
+          last_4_digits: record.last_4_digits || undefined,
+        },
+      });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to save card to database.' });
+    }
+  });
+
+  app.delete('/api/admin/cards/:id', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const cardId = toValidUuid(String(req.params.id || ''));
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error } = await sb.from('cards').delete().eq('id', cardId);
+        assertDbOk(error, 'cards delete');
+      }
+      memoryStore.cards = memoryStore.cards.filter((c) => c.id !== cardId);
+      memoryStore.bills = memoryStore.bills.filter((b) => b.card_id !== cardId);
+      memoryStore.transactions = memoryStore.transactions.filter((t) => t.card_id !== cardId);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to delete card from database.' });
+    }
+  });
+
+  app.post('/api/admin/people', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { id, name, email, phone, notes } = req.body || {};
+      const cleanName = typeof name === 'string' ? name.trim() : '';
+      if (!cleanName) {
+        res.status(400).json({ error: 'Person name is required.' });
+        return;
+      }
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (cleanEmail && !isValidEmail(cleanEmail)) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+
+      const state = await loadStateFromDbOrMemory();
+      const targetId = id ? toValidUuid(String(id)) : crypto.randomUUID();
+      const existing = state.people.find((p: any) => p.id === targetId);
+      const isEditing = Boolean(existing);
+      const duplicate = state.people.find(
+        (p: any) => p.id !== targetId && String(p.name).trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicate) {
+        res.status(409).json({ error: `Person with name "${cleanName}" already exists.` });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const record = {
+        id: targetId,
+        name: cleanName,
+        email: cleanEmail || null,
+        phone: typeof phone === 'string' && phone.trim() ? phone.trim() : null,
+        notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+        created_at: isEditing && existing?.created_at ? existing.created_at : now,
+        updated_at: now,
+      };
+
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error } = await sb.from('people').upsert([record]);
+        assertDbOk(error, 'people upsert');
+      }
+
+      memoryStore.people = memoryStore.people.some((p) => p.id === targetId)
+        ? memoryStore.people.map((p) => (p.id === targetId ? record : p))
+        : [...memoryStore.people, record];
+
+      res.json({
+        person: {
+          ...record,
+          email: record.email || undefined,
+          phone: record.phone || undefined,
+          notes: record.notes || undefined,
+        },
+      });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to save person to database.' });
+    }
+  });
+
+  app.delete('/api/admin/people/:id', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const personId = toValidUuid(String(req.params.id || ''));
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error: assignErr } = await sb
+          .from('transaction_assignments')
+          .delete()
+          .eq('person_id', personId);
+        assertDbOk(assignErr, 'transaction_assignments cleanup');
+
+        const { error } = await sb.from('people').delete().eq('id', personId);
+        assertDbOk(error, 'people delete');
+      }
+      memoryStore.people = memoryStore.people.filter((p) => p.id !== personId);
+      memoryStore.transactions = memoryStore.transactions.map((t) =>
+        t.cost_to_person_id === personId
+          ? { ...t, cost_to_person_id: null, cost_to_person_name: null }
+          : t
+      );
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to delete person from database.' });
+    }
+  });
+
+  app.post('/api/admin/bills', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const bill = req.body || {};
+      if (!bill.card_id || !bill.card_name || !bill.file_name) {
+        res.status(400).json({ error: 'Card ID, card name, and file name are required.' });
+        return;
+      }
+      const billId = bill.id ? toValidUuid(String(bill.id)) : crypto.randomUUID();
+      const uploadedAt = bill.uploaded_at || new Date().toISOString();
+      const record = {
+        id: billId,
+        card_id: toValidUuid(String(bill.card_id)),
+        card_name: String(bill.card_name),
+        file_name: String(bill.file_name),
+        file_size: bill.file_size ? Number(bill.file_size) : null,
+        storage_path: bill.storage_path ? String(bill.storage_path) : null,
+        statement_month: bill.statement_month || deriveStatementMonthServer(undefined, uploadedAt),
+        total_debits: Number(bill.total_debits || 0),
+        transaction_count: Number(bill.transaction_count || 0),
+        uploaded_at: uploadedAt,
+      };
+
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error } = await sb.from('uploaded_bills').upsert([record]);
+        assertDbOk(error, 'uploaded_bills upsert');
+      }
+
+      memoryStore.bills = [record, ...memoryStore.bills.filter((b) => b.id !== billId)];
+      res.json({ bill: record });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to save uploaded bill record.' });
+    }
+  });
+
+  app.delete('/api/admin/bills/:id', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const billId = toValidUuid(String(req.params.id || ''));
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error } = await sb.from('uploaded_bills').delete().eq('id', billId);
+        assertDbOk(error, 'uploaded_bills delete');
+      }
+      memoryStore.bills = memoryStore.bills.filter((b) => b.id !== billId);
+      memoryStore.transactions = memoryStore.transactions.filter((t) => t.bill_id !== billId);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to delete bill record.' });
+    }
+  });
+
+  app.post('/api/admin/upload-bill-pdf', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const { billId, cardId, fileName, pdfBase64, storagePath: existingPath } = req.body || {};
+    if (!billId || !pdfBase64 || typeof pdfBase64 !== 'string') {
+      res.status(400).json({ error: 'Invalid PDF payload.' });
+      return;
+    }
+    const buf = Buffer.from(pdfBase64, 'base64');
+    if (buf.length > 7 * 1024 * 1024) {
+      res.status(413).json({ error: 'PDF exceeds 7MB cache limit.' });
+      return;
+    }
+
+    let storagePath: string | undefined = existingPath ? String(existingPath) : undefined;
+    const sbStatus = await checkSupabaseReachability();
+    const sb = sbStatus.reachable ? sbStatus.client : null;
+    if (sb && !storagePath) {
+      try {
+        const bucket = memoryStore.supabaseConfig.storageBucket || 'credit-card-bills';
+        const safeName = String(fileName || 'statement.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const targetPath = `${toValidUuid(String(cardId || 'card'))}/${toValidUuid(String(billId))}_${safeName}`;
+        const { error } = await sb.storage.from(bucket).upload(targetPath, buf, {
+          contentType: 'application/pdf',
+          upsert: true,
+        });
+        if (!error) {
+          storagePath = targetPath;
+        }
+      } catch (err) {
+        console.warn('Server Supabase Storage upload notice:', err);
+      }
+    }
+
+    if (memoryStore.pdfFiles.size >= 25) {
+      const oldestKey = memoryStore.pdfFiles.keys().next().value;
+      if (oldestKey) memoryStore.pdfFiles.delete(oldestKey);
+    }
+    memoryStore.pdfFiles.set(toValidUuid(String(billId)), {
+      billId: toValidUuid(String(billId)),
+      fileName: String(fileName || 'statement.pdf'),
+      buffer: buf,
+      storagePath,
+    });
+    res.json({ ok: true, storagePath });
+  });
+
+  app.post('/api/admin/transactions/batch', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { transactions } = req.body || {};
+      if (!Array.isArray(transactions) || transactions.length === 0) {
+        res.status(400).json({ error: 'Transactions array is required.' });
+        return;
+      }
+
+      const state = await loadStateFromDbOrMemory();
+      const validBillIds = new Set(state.bills.map((b: any) => toValidUuid(b.id)));
+      const now = new Date().toISOString();
+
+      const txRecords = transactions.map((t: any) => {
+        const billUuid = t.bill_id ? toValidUuid(String(t.bill_id)) : null;
+        return {
+          id: t.id ? toValidUuid(String(t.id)) : crypto.randomUUID(),
+          bill_id: billUuid && validBillIds.has(billUuid) ? billUuid : null,
+          card_id: toValidUuid(String(t.card_id)),
+          card_name: String(t.card_name || ''),
+          date: String(t.date || ''),
+          statement_month:
+            t.statement_month || deriveStatementMonthServer(t.date, t.created_at || now),
+          description: String(t.description || ''),
+          amount: Number(t.amount || 0),
+          payment_status: t.payment_status || 'pending',
+          payment_request_id: t.payment_request_id ? toValidUuid(String(t.payment_request_id)) : null,
+          paid_at: t.paid_at || null,
+          created_at: t.created_at || now,
+        };
+      });
+
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error: txErr } = await sb.from('transactions').upsert(txRecords);
+        assertDbOk(txErr, 'transactions upsert');
+
+        const assignMap = new Map<string, { transaction_id: string; person_id: string; assigned_at: string }>();
+        transactions.forEach((t: any, idx: number) => {
+          if (t.cost_to_person_id) {
+            const txId = txRecords[idx].id;
+            assignMap.set(txId, {
+              transaction_id: txId,
+              person_id: toValidUuid(String(t.cost_to_person_id)),
+              assigned_at: now,
+            });
+          }
+        });
+        const assignments = Array.from(assignMap.values());
+        if (assignments.length > 0) {
+          const { error: assignErr } = await sb
+            .from('transaction_assignments')
+            .upsert(assignments, { onConflict: 'transaction_id' });
+          assertDbOk(assignErr, 'transaction_assignments upsert');
+        }
+      }
+
+      const existingMap = new Map(memoryStore.transactions.map((t: any) => [t.id, t]));
+      txRecords.forEach((rec: any, idx: number) => {
+        const raw = transactions[idx];
+        existingMap.set(rec.id, {
+          ...rec,
+          cost_to_person_id: raw.cost_to_person_id ? toValidUuid(String(raw.cost_to_person_id)) : null,
+          cost_to_person_name: raw.cost_to_person_name || null,
+        });
+      });
+      memoryStore.transactions = Array.from(existingMap.values());
+
+      res.json({ ok: true, count: txRecords.length });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to save transactions to database.' });
+    }
+  });
+
+  app.patch('/api/admin/transactions/:id/assignment', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const txId = toValidUuid(String(req.params.id || ''));
+      const { personId, personName } = req.body || {};
+      const cleanPersonId = personId ? toValidUuid(String(personId)) : null;
+
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        if (cleanPersonId) {
+          const { error } = await sb.from('transaction_assignments').upsert(
+            [
+              {
+                transaction_id: txId,
+                person_id: cleanPersonId,
+                assigned_at: new Date().toISOString(),
+              },
+            ],
+            { onConflict: 'transaction_id' }
+          );
+          assertDbOk(error, 'transaction_assignments upsert');
+        } else {
+          const { error } = await sb
+            .from('transaction_assignments')
+            .delete()
+            .eq('transaction_id', txId);
+          assertDbOk(error, 'transaction_assignments delete');
+        }
+      }
+
+      memoryStore.transactions = memoryStore.transactions.map((t) =>
+        t.id === txId
+          ? {
+              ...t,
+              cost_to_person_id: cleanPersonId,
+              cost_to_person_name: cleanPersonId ? personName || null : null,
+            }
+          : t
+      );
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to update assignment in database.' });
+    }
+  });
+
+  app.delete('/api/admin/transactions/:id', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const txId = toValidUuid(String(req.params.id || ''));
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error } = await sb.from('transactions').delete().eq('id', txId);
+        assertDbOk(error, 'transactions delete');
+      }
+      memoryStore.transactions = memoryStore.transactions.filter((t) => t.id !== txId);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to delete transaction from database.' });
+    }
+  });
+
+  app.post('/api/admin/transactions/clear', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
+    try {
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error: e1 } = await sb
+          .from('transaction_assignments')
+          .delete()
+          .neq('id', '00000000-0000-0000-0000-000000000000');
+        assertDbOk(e1, 'transaction_assignments clear');
+
+        const { error: e2 } = await sb
+          .from('transactions')
+          .delete()
+          .neq('id', '00000000-0000-0000-0000-000000000000');
+        assertDbOk(e2, 'transactions clear');
+
+        const { error: e3 } = await sb
+          .from('uploaded_bills')
+          .delete()
+          .neq('id', '00000000-0000-0000-0000-000000000000');
+        assertDbOk(e3, 'uploaded_bills clear');
+      }
+      memoryStore.transactions = [];
+      memoryStore.bills = [];
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to clear transactions in database.' });
+    }
+  });
+
+  app.post('/api/admin/import', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { cards, people, bills, transactions, settings } = req.body || {};
+      const sb = await getReadySupabaseOrThrow();
+      const now = new Date().toISOString();
+
+      if (Array.isArray(cards) && cards.length > 0) {
+        const cardRows = cards.map((c: any) => ({
+          id: toValidUuid(c.id),
+          issuer: String(c.issuer || ''),
+          card_name: String(c.card_name || ''),
+          network: String(c.network || 'Visa'),
+          bill_due_date: String(c.bill_due_date || ''),
+          statement_date: String(c.statement_date || ''),
+          last_4_digits: c.last_4_digits || null,
+          created_at: c.created_at || now,
+        }));
+        if (sb) {
+          const { error } = await sb.from('cards').upsert(cardRows);
+          assertDbOk(error, 'import cards');
+        }
+        memoryStore.cards = cardRows;
+      }
+
+      if (Array.isArray(people) && people.length > 0) {
+        const peopleRows = people.map((p: any) => ({
+          id: toValidUuid(p.id),
+          name: String(p.name || ''),
+          email: p.email || null,
+          phone: p.phone || null,
+          notes: p.notes || null,
+          created_at: p.created_at || now,
+        }));
+        if (sb) {
+          const { error } = await sb.from('people').upsert(peopleRows);
+          assertDbOk(error, 'import people');
+        }
+        memoryStore.people = peopleRows;
+      }
+
+      let validBillIds = new Set<string>();
+      if (Array.isArray(bills) && bills.length > 0) {
+        const billRows = bills.map((b: any) => ({
+          id: toValidUuid(b.id),
+          card_id: toValidUuid(b.card_id),
+          card_name: String(b.card_name || ''),
+          file_name: String(b.file_name || 'statement.pdf'),
+          file_size: b.file_size || null,
+          storage_path: b.storage_path || null,
+          statement_month: b.statement_month || deriveStatementMonthServer(undefined, b.uploaded_at || now),
+          total_debits: Number(b.total_debits || 0),
+          transaction_count: Number(b.transaction_count || 0),
+          uploaded_at: b.uploaded_at || now,
+        }));
+        validBillIds = new Set(billRows.map((b: any) => b.id));
+        if (sb) {
+          const { error } = await sb.from('uploaded_bills').upsert(billRows);
+          assertDbOk(error, 'import uploaded_bills');
+        }
+        memoryStore.bills = billRows;
+      }
+
+      if (Array.isArray(transactions) && transactions.length > 0) {
+        const txRows = transactions.map((t: any) => {
+          const bId = t.bill_id ? toValidUuid(t.bill_id) : null;
+          return {
+            id: toValidUuid(t.id),
+            bill_id: bId && validBillIds.has(bId) ? bId : null,
+            card_id: toValidUuid(t.card_id),
+            card_name: String(t.card_name || ''),
+            date: String(t.date || ''),
+            statement_month: t.statement_month || deriveStatementMonthServer(t.date, t.created_at || now),
+            description: String(t.description || ''),
+            amount: Number(t.amount || 0),
+            payment_status: t.payment_status || 'pending',
+            payment_request_id: t.payment_request_id ? toValidUuid(t.payment_request_id) : null,
+            paid_at: t.paid_at || null,
+            created_at: t.created_at || now,
+          };
+        });
+        if (sb) {
+          const { error } = await sb.from('transactions').upsert(txRows);
+          assertDbOk(error, 'import transactions');
+        }
+
+        const assignMap = new Map<string, { transaction_id: string; person_id: string; assigned_at: string }>();
+        transactions.forEach((t: any) => {
+          if (t.cost_to_person_id) {
+            const txId = toValidUuid(t.id);
+            assignMap.set(txId, {
+              transaction_id: txId,
+              person_id: toValidUuid(t.cost_to_person_id),
+              assigned_at: now,
+            });
+          }
+        });
+        const assignments = Array.from(assignMap.values());
+        if (sb && assignments.length > 0) {
+          const { error } = await sb
+            .from('transaction_assignments')
+            .upsert(assignments, { onConflict: 'transaction_id' });
+          assertDbOk(error, 'import transaction_assignments');
+        }
+        memoryStore.transactions = txRows.map((tx: any) => ({
+          ...tx,
+          cost_to_person_id: assignMap.get(tx.id)?.person_id || null,
+        }));
+      }
+
+      if (settings && typeof settings === 'object') {
+        memoryStore.settings = {
+          upi_id: String(settings.upi_id || '').trim(),
+          upi_name: String(settings.upi_name || '').trim() || 'SplitBills Admin',
+          admin_email: String(settings.admin_email || '').trim().toLowerCase(),
+        };
+        if (sb) {
+          const { error } = await sb.from('app_settings').upsert([
+            {
+              key: 'general',
+              value: memoryStore.settings,
+              updated_at: now,
+            },
+          ]);
+          assertDbOk(error, 'import app_settings');
+        }
+      }
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to import backup into database.' });
+    }
+  });
+
+  app.post('/api/admin/settings', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { upi_id, upi_name, admin_email } = req.body || {};
+      const cleanAdminEmail = String(admin_email || '').trim().toLowerCase();
+      if (cleanAdminEmail && !isValidEmail(cleanAdminEmail)) {
+        res.status(400).json({ error: 'Please enter a valid Admin email address.' });
+        return;
+      }
+
+      const nextSettings = {
+        upi_id: String(upi_id || '').trim(),
+        upi_name: String(upi_name || '').trim() || 'SplitBills Admin',
+        admin_email: cleanAdminEmail,
+      };
+
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error } = await sb.from('app_settings').upsert([
+          {
+            key: 'general',
+            value: nextSettings,
+            updated_at: new Date().toISOString(),
+          },
+        ]);
+        assertDbOk(error, 'app_settings upsert');
+      }
+
+      memoryStore.settings = nextSettings;
+      if (cleanAdminEmail && !getEnvAdminEmail()) {
+        memoryStore.claimedAdminEmail = cleanAdminEmail;
+      }
+
+      res.json({ ok: true, settings: memoryStore.settings });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to save settings to database.' });
+    }
+  });
+
+  app.post('/api/admin/supabase-recheck', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
+    const status = await checkSupabaseReachability(true);
+    const state = await loadStateFromDbOrMemory();
+    res.json({
+      supabaseConfigured: status.configured,
+      supabaseReachable: status.reachable,
+      supabaseDiagnostic: status.diagnostic,
+      message: status.message,
+      state,
+    });
+  });
+
+  app.post('/api/admin/supabase-config', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { url, anonKey, storageBucket } = req.body || {};
+      const normalizedUrl = normalizeSupabaseUrl(String(url || ''), true);
+      const cleanKey = cleanEnvValue(String(anonKey || ''));
+      if (!normalizedUrl || !cleanKey) {
+        res.status(400).json({
+          error:
+            'Please enter a valid public HTTPS Supabase Project URL (e.g. https://your-ref.supabase.co) and Anon/Service Key.',
+        });
+        return;
+      }
+
+      const probe = await nodeHttpsFallbackFetch(`${normalizedUrl}/rest/v1/`, {
+        method: 'GET',
+        headers: {
+          apikey: cleanKey,
+          Authorization: `Bearer ${cleanKey}`,
+        },
+      });
+      if (probe.status === 401 || probe.status === 403) {
+        res.status(400).json({
+          error: `Supabase rejected that API key (HTTP ${probe.status}). Double-check your Anon or Service Role key.`,
+        });
+        return;
+      }
+      if (probe.status >= 500) {
+        res.status(502).json({
+          error: `Supabase endpoint responded with HTTP ${probe.status}. Verify your project status and credentials.`,
+        });
+        return;
+      }
+
+      memoryStore.supabaseConfig = {
+        url: normalizedUrl,
+        anonKey: cleanKey,
+        storageBucket: cleanEnvValue(String(storageBucket || '')) || 'credit-card-bills',
+        hasCustomOverride: true,
+      };
+      cachedServerSupabase = null;
+      cachedServerSupabaseSig = '';
+
+      await checkSupabaseReachability(true);
+      const state = await loadStateFromDbOrMemory();
+      res.json({ ok: true, state });
+    } catch (err: any) {
+      const code = err?.cause?.code || err?.code || '';
+      res.status(502).json({
+        error:
+          code === 'ENOTFOUND'
+            ? 'Could not resolve that Supabase hostname (ENOTFOUND). Double-check your Project URL.'
+            : err?.message || 'Unable to connect to the supplied Supabase URL.',
+      });
+    }
+  });
+
+  /* =========================================================
+     ADMIN INVITE & RESEND TOKEN + TEMP CODE
+  ========================================================= */
+  app.post('/api/admin/send-invite', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const { personId, personName, personEmail, customMessage } = req.body || {};
+    if (!personId || !personEmail || typeof personEmail !== 'string') {
+      res.status(400).json({ error: 'Person ID and email address are required.' });
+      return;
+    }
+
+    const cleanEmail = personEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+
+    const state = await loadStateFromDbOrMemory();
+    const personTxs = state.transactions.filter(
+      (t: any) => t.cost_to_person_id === personId && (t.payment_status || 'pending') !== 'paid'
+    );
+    const pendingTotal = personTxs.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
+
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tempCode = String(crypto.randomInt(100000, 999999));
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    const tokenRecord: StoredToken = {
+      id: crypto.randomUUID(),
+      person_id: personId,
+      person_name: String(personName || 'Member'),
+      person_email: cleanEmail,
+      token_hash: sha256(rawToken),
+      code_hash: sha256(tempCode),
+      attempts: 0,
+      used: false,
+      expires_at: expiresAt,
+      created_at: new Date().toISOString(),
+    };
+
+    memoryStore.tokens = [tokenRecord, ...memoryStore.tokens.filter((t) => t.person_id !== personId)].slice(0, 200);
+    const sbMut = await resolveSupabaseForMutation(res);
+    if (!sbMut.ok) return;
+    const sb = sbMut.sb;
+    if (sb) {
+      const { error } = await sb.from('user_access_tokens').insert([tokenRecord]);
+      if (error) {
+        res.status(500).json({ error: `Failed to persist invite token in database: ${error.message}` });
+        return;
+      }
+    }
+
+    const origin = resolveAppOrigin(req);
+    const portalUrl = `${origin}/?portal_token=${encodeURIComponent(rawToken)}&email=${encodeURIComponent(cleanEmail)}`;
+
+    const safeName = escapeHtml(personName || 'there');
+    const safeCustom = customMessage ? `<p style="color:#475569;font-size:14px;">${escapeHtml(customMessage)}</p>` : '';
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
+        <h2 style="margin:0 0 8px;color:#0f172a;">SplitBills Statement Access</h2>
+        <p style="color:#475569;font-size:14px;line-height:1.6;">Hi ${safeName},</p>
+        <p style="color:#475569;font-size:14px;line-height:1.6;">
+          You have been invited to view your shared credit card expenses, download PDF statements, pay via UPI QR, and mark payments on <strong>SplitBills</strong>.
+        </p>
+        ${pendingTotal > 0 ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:16px 0;"><div style="font-size:12px;color:#64748b;">Current Pending Amount</div><div style="font-size:22px;font-weight:700;color:#0f172a;">${formatInr(pendingTotal)}</div></div>` : ''}
+        ${safeCustom}
+        <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:18px 0;text-align:center;">
+          <div style="font-size:12px;color:#475569;margin-bottom:6px;">Your Temporary Access Code</div>
+          <div style="font-size:28px;font-weight:700;letter-spacing:6px;color:#0f172a;">${tempCode}</div>
+        </div>
+        <p style="text-align:center;margin:24px 0;">
+          <a href="${portalUrl}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;font-size:14px;">Open Your SplitBills Portal</a>
+        </p>
+        <p style="color:#64748b;font-size:12px;line-height:1.5;">
+          This secure link and temporary code expire in 7 days. Never share this code with anyone else.
+        </p>
+      </div>
+    `;
+
+    const log = await sendAndLogEmail({
+      type: 'invite_otp',
+      mailerChannel: 'notify',
+      recipientEmail: cleanEmail,
+      recipientName: String(personName || ''),
+      subject: `SplitBills: Your statement link & access code (${tempCode})`,
+      html,
+      plainMessage: `Access link & temp code sent to ${cleanEmail} (Pending: ${formatInr(pendingTotal)}).`,
+      relatedPersonId: personId,
+    });
+
+    res.json({
+      success: true,
+      deliveryStatus: log.delivery_status,
+      errorMessage: log.error_message,
+      portalUrl,
+      tempCodePreview: log.delivery_status !== 'sent' ? tempCode : undefined,
+    });
+  });
+
+  /* =========================================================
+     USER PORTAL AUTH (EMAIL OR MOBILE NUMBER + EMAIL OTP)
+  ========================================================= */
+  app.post('/api/portal/request-code', async (req: Request, res: Response) => {
+    const rawIdentifier = String(req.body?.identifier || req.body?.email || '').trim();
+    if (!rawIdentifier) {
+      res.status(400).json({ error: 'Email address or mobile number is required.' });
+      return;
+    }
+
+    const state = await loadStateFromDbOrMemory();
+    const person = findPersonByIdentifier(state.people, rawIdentifier);
+
+    const genericMsg =
+      'If this email or mobile number matches a registered member profile, a 6-digit OTP has been sent to their profile email.';
+
+    if (!person || !person.email || !isValidEmail(String(person.email).trim())) {
+      res.json({
+        success: true,
+        message: genericMsg,
+      });
+      return;
+    }
+
+    const profileEmail = String(person.email).trim().toLowerCase();
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tempCode = String(crypto.randomInt(100000, 999999));
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    const tokenRecord: StoredToken = {
+      id: crypto.randomUUID(),
+      person_id: person.id,
+      person_name: person.name,
+      person_email: profileEmail,
+      token_hash: sha256(rawToken),
+      code_hash: sha256(tempCode),
+      attempts: 0,
+      used: false,
+      expires_at: expiresAt,
+      created_at: new Date().toISOString(),
+    };
+
+    memoryStore.tokens = [tokenRecord, ...memoryStore.tokens.filter((t) => t.person_id !== person.id)].slice(0, 200);
+    const sbMut = await resolveSupabaseForMutation(res);
+    if (!sbMut.ok) return;
+    const sb = sbMut.sb;
+    if (sb) {
+      const { error } = await sb.from('user_access_tokens').insert([tokenRecord]);
+      if (error) {
+        res.status(500).json({ error: `Failed to store login OTP in database: ${error.message}` });
+        return;
+      }
+    }
+
+    const origin = resolveAppOrigin(req);
+    const portalUrl = `${origin}/?portal_token=${encodeURIComponent(rawToken)}&email=${encodeURIComponent(profileEmail)}`;
+
+    const log = await sendAndLogEmail({
+      type: 'invite_otp',
+      mailerChannel: 'otp',
+      recipientEmail: profileEmail,
+      recipientName: person.name,
+      subject: `SplitBills Login OTP: ${tempCode}`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="margin:0 0 8px;color:#0f172a;">SplitBills Member Login OTP</h2>
+        <p style="color:#475569;font-size:14px;">Hi ${escapeHtml(person.name)}, use this 6-digit OTP to access your personal statement portal:</p>
+        <div style="background:#f1f5f9;border-radius:8px;padding:14px;text-align:center;margin:16px 0;font-size:26px;font-weight:700;letter-spacing:6px;color:#0f172a;">${tempCode}</div>
+        <p style="text-align:center;"><a href="${portalUrl}" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-size:14px;">Open SplitBills Portal</a></p>
+      </div>`,
+      plainMessage: `Member login OTP sent to ${profileEmail}.`,
+      relatedPersonId: person.id,
+    });
+
+    res.json({
+      success: true,
+      deliveryStatus: log.delivery_status,
+      message: genericMsg,
+    });
+  });
+
+  app.post('/api/portal/verify', async (req: Request, res: Response) => {
+    const rawIdentifier = String(req.body?.identifier || req.body?.email || '').trim();
+    const { token, tempCode } = req.body || {};
+    if (!rawIdentifier || !tempCode || typeof tempCode !== 'string') {
+      res.status(400).json({ error: 'Email or mobile number and 6-digit OTP are required.' });
+      return;
+    }
+
+    const state = await loadStateFromDbOrMemory();
+    const isEmailInput = rawIdentifier.includes('@');
+    const cleanEmail = isEmailInput ? rawIdentifier.toLowerCase() : '';
+    const matchedPerson = findPersonByIdentifier(state.people, rawIdentifier);
+
+    const cleanCode = tempCode.replace(/\s+/g, '').trim();
+    const cleanToken = typeof token === 'string' ? token.trim() : '';
+
+    // Gather candidate tokens from memory and Supabase matching either email or person_id (when mobile was used)
+    let candidates: StoredToken[] = memoryStore.tokens.filter((t) => {
+      if (t.used) return false;
+      if (cleanEmail && t.person_email.toLowerCase() === cleanEmail) return true;
+      if (matchedPerson && t.person_id === matchedPerson.id) return true;
+      return false;
+    });
+
+    const sbStatus = await checkSupabaseReachability();
+    const sb = sbStatus.reachable ? sbStatus.client : null;
+    if (sb) {
+      try {
+        if (cleanEmail) {
+          const { data } = await sb
+            .from('user_access_tokens')
+            .select('*')
+            .eq('person_email', cleanEmail)
+            .eq('used', false)
+            .order('created_at', { ascending: false })
+            .limit(10);
+          if (data && data.length > 0) {
+            const map = new Map<string, StoredToken>();
+            [...candidates, ...data].forEach((t: any) => map.set(t.id, t));
+            candidates = Array.from(map.values());
+          }
+        }
+        if (matchedPerson) {
+          const { data } = await sb
+            .from('user_access_tokens')
+            .select('*')
+            .eq('person_id', matchedPerson.id)
+            .eq('used', false)
+            .order('created_at', { ascending: false })
+            .limit(10);
+          if (data && data.length > 0) {
+            const map = new Map<string, StoredToken>();
+            [...candidates, ...data].forEach((t: any) => map.set(t.id, t));
+            candidates = Array.from(map.values());
+          }
+        }
+      } catch (err) {
+        console.warn('Supabase token lookup notice:', err);
+      }
+    }
+
+    const nowMs = Date.now();
+    const validTime = candidates
+      .filter((c) => new Date(c.expires_at).getTime() > nowMs && c.attempts < 5)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+    let matched: StoredToken | undefined;
+    const codeHash = sha256(cleanCode);
+    const tokenHash = cleanToken ? sha256(cleanToken) : null;
+
+    for (const c of validTime) {
+      const codeOk = safeEqualHex(c.code_hash, codeHash);
+      const tokenOk = tokenHash ? safeEqualHex(c.token_hash, tokenHash) : true;
+      if (codeOk && tokenOk) {
+        matched = c;
+        break;
+      }
+    }
+
+    // Fallback if user opened an older invite link and then clicked "Send OTP" for a fresh OTP
+    if (!matched && tokenHash) {
+      matched = validTime.find((c) => safeEqualHex(c.code_hash, codeHash));
+    }
+
+    const loginMethod = cleanToken
+      ? 'email_link_and_otp'
+      : isEmailInput
+      ? 'email_and_otp'
+      : 'mobile_and_email_otp';
+
+    if (!matched) {
+      for (const c of validTime) {
+        c.attempts += 1;
+        if (sb) {
+          try {
+            await sb.from('user_access_tokens').update({ attempts: c.attempts }).eq('id', c.id);
+          } catch {}
+        }
+      }
+      await recordLoginLog({
+        person_name: matchedPerson?.name || validTime[0]?.person_name || 'Unknown User',
+        email: cleanEmail || matchedPerson?.email || rawIdentifier,
+        role: 'user',
+        status: 'failed',
+        method: loginMethod,
+        req,
+      });
+      res.status(401).json({ error: 'Invalid or expired OTP/link. Please request a fresh OTP sent to your email.' });
+      return;
+    }
+
+    matched.used = true;
+    if (sb) {
+      try {
+        await sb.from('user_access_tokens').update({ used: true }).eq('id', matched.id);
+      } catch {}
+    }
+
+    const sessionToken = signSessionToken({
+      role: 'user',
+      personId: matched.person_id,
+      email: matched.person_email,
+      name: matched.person_name,
+    });
+    setSessionCookie(req, res, sessionToken);
+
+    await recordLoginLog({
+      person_id: matched.person_id,
+      person_name: matched.person_name,
+      email: matched.person_email,
+      role: 'user',
+      status: 'success',
+      method: loginMethod,
+      req,
+    });
+
+    res.json({
+      sessionToken,
+      user: {
+        personId: matched.person_id,
+        name: matched.person_name,
+        email: matched.person_email,
+      },
+    });
+  });
+
+  /* =========================================================
+     SCOPED USER PORTAL ENDPOINTS (STRICTLY OWNER DATA ONLY)
+  ========================================================= */
+  app.get('/api/portal/me', requireUserAuth, async (req: AuthedRequest, res: Response) => {
+    const personId = req.auth!.personId!;
+    const state = await loadStateFromDbOrMemory();
+
+    const person = state.people.find((p: any) => p.id === personId) || {
+      id: personId,
+      name: req.auth!.name || 'Member',
+      email: req.auth!.email || '',
+    };
+
+    const userTransactions = state.transactions.filter((t: any) => t.cost_to_person_id === personId);
+    const userCardIds = new Set(userTransactions.map((t: any) => t.card_id));
+    const userBillIds = new Set(userTransactions.map((t: any) => t.bill_id).filter(Boolean));
+
+    const userCards = state.cards.filter((c: any) => userCardIds.has(c.id));
+    const userBills = state.bills.filter(
+      (b: any) => userBillIds.has(b.id) || userCardIds.has(b.card_id)
+    );
+    const userPaymentRequests = state.paymentRequests.filter((r: any) => r.person_id === personId);
+
+    res.json({
+      person,
+      transactions: userTransactions,
+      cards: userCards,
+      bills: userBills,
+      paymentRequests: userPaymentRequests,
+      upiConfig: {
+        upi_id: state.settings.upi_id,
+        upi_name: state.settings.upi_name,
+      },
+    });
+  });
+
+  app.post('/api/portal/mark-paid', requireUserAuth, async (req: AuthedRequest, res: Response) => {
+    const personId = req.auth!.personId!;
+    const { scope, cardId, statementMonth, utrReference, note } = req.body || {};
+
+    const state = await loadStateFromDbOrMemory();
+    const person = state.people.find((p: any) => p.id === personId);
+    const personName = person?.name || req.auth!.name || 'User';
+    const personEmail = person?.email || req.auth!.email || '';
+
+    const eligibleTxs = state.transactions.filter((t: any) => {
+      if (t.cost_to_person_id !== personId) return false;
+      const st = t.payment_status || 'pending';
+      if (st !== 'pending' && st !== 'rejected') return false;
+      if (scope === 'card') {
+        if (!cardId || t.card_id !== cardId) return false;
+        if (statementMonth && t.statement_month !== statementMonth) return false;
+      }
+      return true;
+    });
+
+    if (eligibleTxs.length === 0) {
+      res.status(400).json({ error: 'No pending transactions found for the selected payment scope.' });
+      return;
+    }
+
+    const totalAmount = Math.round(
+      eligibleTxs.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0) * 100
+    ) / 100;
+
+    const card = cardId ? state.cards.find((c: any) => c.id === cardId) : null;
+    const cardDisplay = card
+      ? `${card.issuer} ${card.card_name}`
+      : eligibleTxs[0]?.card_name || 'All Pending Cards';
+
+    const requestId = crypto.randomUUID();
+    const txIds = eligibleTxs.map((t: any) => t.id);
+
+    const paymentReq = {
+      id: requestId,
+      person_id: personId,
+      person_name: personName,
+      person_email: personEmail,
+      scope: scope === 'card' ? 'card' : 'all',
+      card_id: scope === 'card' ? cardId : null,
+      card_name: scope === 'card' ? cardDisplay : 'All Pending Cards',
+      statement_month: statementMonth || null,
+      amount: totalAmount,
+      transaction_ids: txIds,
+      utr_reference: utrReference ? String(utrReference).trim() : null,
+      note: note ? String(note).trim() : null,
+      status: 'pending_approval',
+      created_at: new Date().toISOString(),
+    };
+
+    // Update memoryStore transactions & paymentRequests
+    const txIdSet = new Set(txIds);
+    memoryStore.transactions = memoryStore.transactions.map((t: any) =>
+      txIdSet.has(t.id)
+        ? { ...t, payment_status: 'pending_approval', payment_request_id: requestId }
+        : t
+    );
+    memoryStore.paymentRequests = [paymentReq, ...memoryStore.paymentRequests];
+
+    const sbMut = await resolveSupabaseForMutation(res);
+    if (!sbMut.ok) return;
+    const sb = sbMut.sb;
+    if (sb) {
+      const { error: reqErr } = await sb.from('payment_requests').insert([paymentReq]);
+      if (reqErr) {
+        res.status(500).json({ error: `Failed to save payment request to database: ${reqErr.message}` });
+        return;
+      }
+      const { error: txErr } = await sb
+        .from('transactions')
+        .update({ payment_status: 'pending_approval', payment_request_id: requestId })
+        .in('id', txIds);
+      if (txErr) {
+        res.status(500).json({ error: `Failed to update transaction status in database: ${txErr.message}` });
+        return;
+      }
+    }
+
+    // Alert Admin via Email (Resend)
+    const adminEmail = (state.settings.admin_email || process.env.ADMIN_EMAIL || '').trim();
+    const origin = resolveAppOrigin(req);
+    const alertLog = await sendAndLogEmail({
+      type: 'payment_marked_alert',
+      recipientEmail: adminEmail,
+      recipientName: 'SplitBills Admin',
+      subject: `Payment Alert: ${personName} marked ${formatInr(totalAmount)} as Paid`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="margin:0 0 8px;color:#0f172a;">Payment Marked as Paid</h2>
+          <p style="color:#475569;font-size:14px;">
+            <strong>${escapeHtml(personName)}</strong> (${escapeHtml(personEmail)}) marked their payment as paid and is awaiting your approval.
+          </p>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:16px 0;">
+            <p style="margin:4px 0;font-size:14px;"><strong>Amount:</strong> ${formatInr(totalAmount)}</p>
+            <p style="margin:4px 0;font-size:14px;"><strong>Scope:</strong> ${escapeHtml(paymentReq.card_name || 'All Cards')}</p>
+            ${paymentReq.utr_reference ? `<p style="margin:4px 0;font-size:14px;"><strong>UTR / Ref:</strong> ${escapeHtml(paymentReq.utr_reference)}</p>` : ''}
+            ${paymentReq.note ? `<p style="margin:4px 0;font-size:14px;"><strong>Note:</strong> ${escapeHtml(paymentReq.note)}</p>` : ''}
+          </div>
+          <p style="text-align:center;margin-top:20px;">
+            <a href="${origin}" style="display:inline-block;background:#0f172a;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:600;">Review in SplitBills Admin Alerts</a>
+          </p>
+        </div>
+      `,
+      plainMessage: `${personName} marked ${formatInr(totalAmount)} (${paymentReq.card_name}) as Paid. Ref: ${paymentReq.utr_reference || 'N/A'}`,
+      relatedPersonId: personId,
+      relatedRequestId: requestId,
+    });
+
+    res.json({
+      paymentRequest: paymentReq,
+      alertLog,
+      updatedCount: txIds.length,
+    });
+  });
+
+  app.get('/api/portal/statement/:billId', requireUserAuth, async (req: AuthedRequest, res: Response) => {
+    const personId = req.auth!.personId!;
+    const billId = String(req.params.billId || '');
+    const state = await loadStateFromDbOrMemory();
+
+    const bill = state.bills.find((b: any) => b.id === billId);
+    if (!bill) {
+      res.status(404).json({ error: 'Statement not found.' });
+      return;
+    }
+
+    // Verify user is actually part of this bill or card
+    const userHasPart = state.transactions.some(
+      (t: any) =>
+        t.cost_to_person_id === personId &&
+        (t.bill_id === bill.id || t.card_id === bill.card_id)
+    );
+    if (!userHasPart) {
+      res.status(403).json({ error: 'You are not authorized to download this card statement.' });
+      return;
+    }
+
+    // 1. Check in-memory uploaded PDF buffer
+    const cached = memoryStore.pdfFiles.get(bill.id);
+    if (cached) {
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${cached.fileName.replace(/"/g, '')}"`
+      );
+      res.send(cached.buffer);
+      return;
+    }
+
+    // 2. Check Supabase Storage bucket
+    const sbStatus = await checkSupabaseReachability();
+    const sb = sbStatus.reachable ? sbStatus.client : null;
+    if (sb && bill.storage_path) {
+      try {
+        const bucket = memoryStore.supabaseConfig.storageBucket || 'credit-card-bills';
+        const { data, error } = await sb.storage.from(bucket).download(bill.storage_path);
+        if (!error && data) {
+          const arrayBuf = await data.arrayBuffer();
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${String(bill.file_name || 'statement.pdf').replace(/"/g, '')}"`
+          );
+          res.send(Buffer.from(arrayBuf));
+          return;
+        }
+      } catch (err) {
+        console.warn('Supabase storage download notice:', err);
+      }
+    }
+
+    // 3. Fallback JSON payload so client can generate a Full Card Statement PDF for this card/month
+    const card = state.cards.find((c: any) => c.id === bill.card_id);
+    const fullCardTxs = state.transactions.filter(
+      (t: any) =>
+        t.bill_id === bill.id ||
+        (t.card_id === bill.card_id &&
+          (!bill.statement_month || t.statement_month === bill.statement_month))
+    );
+    res.json({
+      fallbackGenerate: true,
+      bill,
+      card,
+      transactions: fullCardTxs,
+    });
+  });
+
+  /* =========================================================
+     ADMIN ACTIVITY, ALERTS, APPROVE / REJECT / DIRECT PAID
+  ========================================================= */
+  app.get('/api/admin/activity', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
+    const state = await loadStateFromDbOrMemory();
+    res.json({
+      loginLogs: state.loginLogs,
+      notificationLogs: state.notificationLogs,
+      paymentRequests: state.paymentRequests,
+      settings: state.settings,
+    });
+  });
+
+  app.post('/api/admin/notifications/mark-read', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
+    memoryStore.notificationLogs = memoryStore.notificationLogs.map((n) => ({ ...n, is_read: true }));
+    const sbStatus = await checkSupabaseReachability();
+    const sb = sbStatus.reachable ? sbStatus.client : null;
+    if (sb) {
+      try {
+        await sb.from('notifications_log').update({ is_read: true }).eq('is_read', false);
+      } catch {}
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/payment-requests/:id/approve', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const reqId = String(req.params.id || '');
+    const state = await loadStateFromDbOrMemory();
+    const target = state.paymentRequests.find((r: any) => r.id === reqId);
+    if (!target) {
+      res.status(404).json({ error: 'Payment request not found.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const txIds = Array.isArray(target.transaction_ids) ? target.transaction_ids : [];
+    const txIdSet = new Set(txIds);
+
+    memoryStore.paymentRequests = memoryStore.paymentRequests.map((r: any) =>
+      r.id === reqId ? { ...r, status: 'approved', resolved_at: now, resolved_by: 'Admin' } : r
+    );
+    memoryStore.transactions = memoryStore.transactions.map((t: any) =>
+      txIdSet.has(t.id) || t.payment_request_id === reqId
+        ? { ...t, payment_status: 'paid', paid_at: now, payment_request_id: reqId }
+        : t
+    );
+
+    const sbMut = await resolveSupabaseForMutation(res);
+    if (!sbMut.ok) return;
+    const sb = sbMut.sb;
+    if (sb) {
+      const { error: reqErr } = await sb
+        .from('payment_requests')
+        .update({ status: 'approved', resolved_at: now, resolved_by: 'Admin' })
+        .eq('id', reqId);
+      if (reqErr) {
+        res.status(500).json({ error: `Failed to approve payment request in database: ${reqErr.message}` });
+        return;
+      }
+      if (txIds.length > 0) {
+        const { error: txErr } = await sb
+          .from('transactions')
+          .update({ payment_status: 'paid', paid_at: now, payment_request_id: reqId })
+          .in('id', txIds);
+        if (txErr) {
+          res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
+          return;
+        }
+      }
+    }
+
+    if (target.person_email) {
+      await sendAndLogEmail({
+        type: 'payment_approved',
+        recipientEmail: target.person_email,
+        recipientName: target.person_name,
+        subject: `Payment Approved: ${formatInr(target.amount)} (${target.card_name || 'SplitBills'})`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="margin:0 0 8px;color:#15803d;">Payment Approved</h2>
+          <p style="color:#475569;font-size:14px;">Hi ${escapeHtml(target.person_name)}, your payment of <strong>${formatInr(target.amount)}</strong> for <strong>${escapeHtml(target.card_name || 'All Cards')}</strong> has been verified and marked as Paid by Admin.</p>
+        </div>`,
+        plainMessage: `Approved payment of ${formatInr(target.amount)} from ${target.person_name}.`,
+        relatedPersonId: target.person_id,
+        relatedRequestId: reqId,
+      });
+    }
+
+    res.json({ ok: true, txIds, paidAt: now });
+  });
+
+  app.post('/api/admin/payment-requests/:id/reject', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const reqId = String(req.params.id || '');
+    const reason = String(req.body?.reason || 'Payment could not be verified.').trim();
+    const state = await loadStateFromDbOrMemory();
+    const target = state.paymentRequests.find((r: any) => r.id === reqId);
+    if (!target) {
+      res.status(404).json({ error: 'Payment request not found.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const txIds = Array.isArray(target.transaction_ids) ? target.transaction_ids : [];
+    const txIdSet = new Set(txIds);
+
+    memoryStore.paymentRequests = memoryStore.paymentRequests.map((r: any) =>
+      r.id === reqId
+        ? { ...r, status: 'rejected', rejection_reason: reason, resolved_at: now, resolved_by: 'Admin' }
+        : r
+    );
+    memoryStore.transactions = memoryStore.transactions.map((t: any) =>
+      txIdSet.has(t.id) || t.payment_request_id === reqId
+        ? { ...t, payment_status: 'rejected', paid_at: null }
+        : t
+    );
+
+    const sbMut = await resolveSupabaseForMutation(res);
+    if (!sbMut.ok) return;
+    const sb = sbMut.sb;
+    if (sb) {
+      const { error: reqErr } = await sb
+        .from('payment_requests')
+        .update({
+          status: 'rejected',
+          rejection_reason: reason,
+          resolved_at: now,
+          resolved_by: 'Admin',
+        })
+        .eq('id', reqId);
+      if (reqErr) {
+        res.status(500).json({ error: `Failed to reject payment request in database: ${reqErr.message}` });
+        return;
+      }
+      if (txIds.length > 0) {
+        const { error: txErr } = await sb
+          .from('transactions')
+          .update({ payment_status: 'rejected', paid_at: null })
+          .in('id', txIds);
+        if (txErr) {
+          res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
+          return;
+        }
+      }
+    }
+
+    if (target.person_email) {
+      await sendAndLogEmail({
+        type: 'payment_rejected',
+        recipientEmail: target.person_email,
+        recipientName: target.person_name,
+        subject: `Payment Update: ${formatInr(target.amount)} needs attention`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="margin:0 0 8px;color:#b91c1c;">Payment Request Returned</h2>
+          <p style="color:#475569;font-size:14px;">Hi ${escapeHtml(target.person_name)}, your payment submission of <strong>${formatInr(target.amount)}</strong> was not approved.</p>
+          <p style="color:#475569;font-size:14px;"><strong>Reason:</strong> ${escapeHtml(reason)}</p>
+          <p style="color:#64748b;font-size:13px;">Please check your UPI reference and re-submit from your SplitBills portal.</p>
+        </div>`,
+        plainMessage: `Rejected payment of ${formatInr(target.amount)} from ${target.person_name}. Reason: ${reason}`,
+        relatedPersonId: target.person_id,
+        relatedRequestId: reqId,
+      });
+    }
+
+    res.json({ ok: true, txIds });
+  });
+
+  app.post('/api/admin/direct-mark-paid', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const { personId, cardId, statementMonth, targetStatus } = req.body || {};
+    if (!personId) {
+      res.status(400).json({ error: 'personId is required.' });
+      return;
+    }
+
+    const nextStatus = targetStatus === 'pending' ? 'pending' : 'paid';
+    const state = await loadStateFromDbOrMemory();
+    const person = state.people.find((p: any) => p.id === personId);
+
+    const matchingTxs = state.transactions.filter((t: any) => {
+      if (t.cost_to_person_id !== personId) return false;
+      if (cardId && t.card_id !== cardId) return false;
+      if (statementMonth && t.statement_month !== statementMonth) return false;
+      return nextStatus === 'paid'
+        ? (t.payment_status || 'pending') !== 'paid'
+        : (t.payment_status || 'pending') === 'paid';
+    });
+
+    if (matchingTxs.length === 0) {
+      res.status(400).json({ error: 'No matching transactions to update.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const txIds = matchingTxs.map((t: any) => t.id);
+    const txIdSet = new Set(txIds);
+    const totalAmount = Math.round(
+      matchingTxs.reduce((s: number, t: any) => s + Number(t.amount || 0), 0) * 100
+    ) / 100;
+
+    const reqId = nextStatus === 'paid' ? crypto.randomUUID() : null;
+    const card = cardId ? state.cards.find((c: any) => c.id === cardId) : null;
+    const cardDisplay = card ? `${card.issuer} ${card.card_name}` : 'All Cards';
+
+    memoryStore.transactions = memoryStore.transactions.map((t: any) =>
+      txIdSet.has(t.id)
+        ? {
+            ...t,
+            payment_status: nextStatus,
+            paid_at: nextStatus === 'paid' ? now : null,
+            payment_request_id: reqId,
+          }
+        : t
+    );
+
+    let createdReq = null;
+    if (nextStatus === 'paid' && reqId) {
+      createdReq = {
+        id: reqId,
+        person_id: personId,
+        person_name: person?.name || 'Member',
+        person_email: person?.email || null,
+        scope: cardId ? 'card' : 'all',
+        card_id: cardId || null,
+        card_name: cardDisplay,
+        statement_month: statementMonth || null,
+        amount: totalAmount,
+        transaction_ids: txIds,
+        status: 'direct_paid',
+        created_at: now,
+        resolved_at: now,
+        resolved_by: 'Admin (Direct)',
+      };
+      memoryStore.paymentRequests = [createdReq, ...memoryStore.paymentRequests];
+    }
+
+    const sbMut = await resolveSupabaseForMutation(res);
+    if (!sbMut.ok) return;
+    const sb = sbMut.sb;
+    if (sb) {
+      if (createdReq) {
+        const { error: reqErr } = await sb.from('payment_requests').insert([createdReq]);
+        if (reqErr) {
+          res.status(500).json({ error: `Failed to record payment request in database: ${reqErr.message}` });
+          return;
+        }
+      }
+      const { error: txErr } = await sb
+        .from('transactions')
+        .update({
+          payment_status: nextStatus,
+          paid_at: nextStatus === 'paid' ? now : null,
+          payment_request_id: reqId,
+        })
+        .in('id', txIds);
+      if (txErr) {
+        res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
+        return;
+      }
+    }
+
+    if (nextStatus === 'paid' && person?.email) {
+      await sendAndLogEmail({
+        type: 'direct_paid',
+        recipientEmail: person.email,
+        recipientName: person.name,
+        subject: `Marked as Paid: ${formatInr(totalAmount)} (${cardDisplay})`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="margin:0 0 8px;color:#15803d;">Payment Recorded</h2>
+          <p style="color:#475569;font-size:14px;">Hi ${escapeHtml(person.name)}, Admin has marked <strong>${formatInr(totalAmount)}</strong> (${escapeHtml(cardDisplay)}) as Paid on your SplitBills ledger.</p>
+        </div>`,
+        plainMessage: `Admin directly marked ${formatInr(totalAmount)} (${cardDisplay}) as Paid for ${person.name}.`,
+        relatedPersonId: personId,
+        relatedRequestId: reqId,
+      });
+    }
+
+    res.json({ ok: true, txIds, nextStatus, paidAt: nextStatus === 'paid' ? now : null, createdReq });
+  });
+
+  return app;
+}

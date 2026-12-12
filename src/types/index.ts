@@ -1,5 +1,7 @@
 export type CardNetwork = 'Visa' | 'MasterCard' | 'RuPay' | 'Amex' | 'Diners Club';
 
+export type PaymentStatus = 'pending' | 'pending_approval' | 'paid' | 'rejected';
+
 export interface CreditCard {
   id: string;
   issuer: string; // e.g. HDFC, ICICI, Axis, SBI
@@ -15,6 +17,7 @@ export interface CreditCard {
 export interface Person {
   id: string;
   name: string;
+  email?: string;
   phone?: string;
   notes?: string;
   created_at: string;
@@ -29,6 +32,7 @@ export interface UploadedBill {
   file_size?: number;
   uploaded_at: string;
   storage_path?: string;
+  statement_month?: string; // YYYY-MM e.g. "2026-10"
   total_debits: number;
   transaction_count: number;
 }
@@ -39,11 +43,84 @@ export interface Transaction {
   card_id: string;
   card_name: string;
   date: string; // e.g. "2026-10-14" or "14/10/2026"
+  statement_month?: string; // YYYY-MM e.g. "2026-10"
   description: string;
   amount: number; // strictly debit amount in INR
   cost_to_person_id?: string | null; // ID of the person, or null/empty if unassigned
   cost_to_person_name?: string | null;
+  payment_status?: PaymentStatus;
+  payment_request_id?: string | null;
+  paid_at?: string | null;
   created_at: string;
+}
+
+export interface PaymentRequest {
+  id: string;
+  person_id: string;
+  person_name: string;
+  person_email?: string;
+  scope: 'card' | 'all';
+  card_id?: string | null;
+  card_name?: string | null;
+  statement_month?: string | null;
+  amount: number;
+  transaction_ids: string[];
+  utr_reference?: string;
+  note?: string;
+  status: 'pending_approval' | 'approved' | 'rejected' | 'direct_paid';
+  rejection_reason?: string;
+  created_at: string;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+}
+
+export interface LoginLog {
+  id: string;
+  person_id?: string | null;
+  person_name: string;
+  email: string;
+  role: 'user' | 'admin';
+  status: 'success' | 'failed';
+  method: string;
+  ip_address?: string;
+  user_agent?: string;
+  created_at: string;
+}
+
+export interface NotificationLog {
+  id: string;
+  type:
+    | 'invite_otp'
+    | 'payment_marked_alert'
+    | 'payment_approved'
+    | 'payment_rejected'
+    | 'direct_paid'
+    | 'admin_mfa_otp';
+  recipient_email: string;
+  recipient_name?: string;
+  subject: string;
+  message: string;
+  delivery_status: 'sent' | 'simulated' | 'failed';
+  provider_id?: string;
+  error_message?: string;
+  related_person_id?: string | null;
+  related_request_id?: string | null;
+  is_read?: boolean;
+  created_at: string;
+}
+
+export interface AppSettings {
+  upi_id: string;
+  upi_name: string;
+  admin_email: string;
+}
+
+export interface PortalSession {
+  token: string;
+  role: 'user';
+  personId: string;
+  name: string;
+  email: string;
 }
 
 export interface SupabaseConfig {
@@ -53,4 +130,12 @@ export interface SupabaseConfig {
   isConnected: boolean;
 }
 
-export type ActiveTab = 'dashboard' | 'cards' | 'people' | 'sorting' | 'share' | 'settings';
+export type ActiveTab =
+  | 'dashboard'
+  | 'cards'
+  | 'monthly'
+  | 'people'
+  | 'sorting'
+  | 'share'
+  | 'alerts'
+  | 'settings';

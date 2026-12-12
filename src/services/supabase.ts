@@ -5,8 +5,8 @@ const SUPABASE_KEY_KEY = 'cardsplit_supabase_key';
 const SUPABASE_BUCKET_KEY = 'cardsplit_supabase_bucket';
 
 export function getSavedSupabaseConfig() {
-  const envUrl = (import.meta as any).env?.VITE_SUPABASE_URL || '';
-  const envKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '';
+  const envUrl = (import.meta as any).env?.SUPABASE_URL || (import.meta as any).env?.VITE_SUPABASE_URL || '';
+  const envKey = (import.meta as any).env?.SUPABASE_ANON_KEY || (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '';
   
   const storedUrl = localStorage.getItem(SUPABASE_URL_KEY) || envUrl;
   const storedKey = localStorage.getItem(SUPABASE_KEY_KEY) || envKey;
@@ -78,7 +78,7 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
   }
 }
 
-export const SUPABASE_SQL_SCHEMA = `-- CardSplit PostgreSQL Database Schema
+export const SUPABASE_SQL_SCHEMA = `-- SplitBills PostgreSQL Database Schema
 -- Run this in your Supabase SQL Editor
 
 -- 1. Cards Table
@@ -94,17 +94,19 @@ CREATE TABLE IF NOT EXISTS public.cards (
     updated_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 2. People Table
+-- 2. People Table (with email for token login & alerts)
 CREATE TABLE IF NOT EXISTS public.people (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL UNIQUE,
+    email TEXT,
     phone TEXT,
     notes TEXT,
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.people ADD COLUMN IF NOT EXISTS email TEXT;
 
--- 3. Uploaded Bills Table
+-- 3. Uploaded Bills Table (with statement_month)
 CREATE TABLE IF NOT EXISTS public.uploaded_bills (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     card_id UUID REFERENCES public.cards(id) ON DELETE CASCADE,
@@ -112,22 +114,32 @@ CREATE TABLE IF NOT EXISTS public.uploaded_bills (
     file_name TEXT NOT NULL,
     file_size BIGINT,
     storage_path TEXT,
+    statement_month TEXT,
     total_debits NUMERIC(12, 2) DEFAULT 0,
     transaction_count INT DEFAULT 0,
     uploaded_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS statement_month TEXT;
 
--- 4. Transactions Table
+-- 4. Transactions Table (with statement_month & payment tracking)
 CREATE TABLE IF NOT EXISTS public.transactions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     bill_id UUID REFERENCES public.uploaded_bills(id) ON DELETE SET NULL,
     card_id UUID REFERENCES public.cards(id) ON DELETE CASCADE,
     card_name TEXT NOT NULL,
     date TEXT NOT NULL,
+    statement_month TEXT,
     description TEXT NOT NULL,
     amount NUMERIC(12, 2) NOT NULL,
+    payment_status TEXT DEFAULT 'pending',
+    payment_request_id UUID,
+    paid_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS statement_month TEXT;
+ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_status TEXT DEFAULT 'pending';
+ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_request_id UUID;
+ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
 
 -- 5. Transaction Assignments Table
 CREATE TABLE IF NOT EXISTS public.transaction_assignments (
@@ -138,17 +150,123 @@ CREATE TABLE IF NOT EXISTS public.transaction_assignments (
     UNIQUE(transaction_id)
 );
 
+-- 6. Payment Requests Table (Mark Paid -> Admin Approve/Reject/Direct Paid)
+CREATE TABLE IF NOT EXISTS public.payment_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    person_id UUID REFERENCES public.people(id) ON DELETE CASCADE,
+    person_name TEXT NOT NULL,
+    person_email TEXT,
+    scope TEXT NOT NULL DEFAULT 'card',
+    card_id UUID,
+    card_name TEXT,
+    statement_month TEXT,
+    amount NUMERIC(12, 2) NOT NULL,
+    transaction_ids JSONB DEFAULT '[]'::jsonb,
+    utr_reference TEXT,
+    note TEXT,
+    status TEXT NOT NULL DEFAULT 'pending_approval',
+    rejection_reason TEXT,
+    created_at TIMESTAMPTZ DEFAULT now(),
+    resolved_at TIMESTAMPTZ,
+    resolved_by TEXT
+);
+
+-- 7. User Access Tokens Table (Custom Token + Temp Code Email Auth)
+CREATE TABLE IF NOT EXISTS public.user_access_tokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    person_id UUID REFERENCES public.people(id) ON DELETE CASCADE,
+    person_name TEXT NOT NULL,
+    person_email TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    attempts INT DEFAULT 0,
+    used BOOLEAN DEFAULT false,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 8. Login Logs Table
+CREATE TABLE IF NOT EXISTS public.login_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    person_id UUID,
+    person_name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL,
+    status TEXT NOT NULL,
+    method TEXT NOT NULL,
+    ip_address TEXT,
+    user_agent TEXT,
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 9. Notifications Log Table
+CREATE TABLE IF NOT EXISTS public.notifications_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    type TEXT NOT NULL,
+    recipient_email TEXT NOT NULL,
+    recipient_name TEXT,
+    subject TEXT NOT NULL,
+    message TEXT NOT NULL,
+    delivery_status TEXT NOT NULL,
+    provider_id TEXT,
+    error_message TEXT,
+    related_person_id UUID,
+    related_request_id UUID,
+    is_read BOOLEAN DEFAULT false,
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 10. App Settings Table
+CREATE TABLE IF NOT EXISTS public.app_settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now()
+);
+
 -- Enable Row Level Security (RLS)
 ALTER TABLE public.cards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.people ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.uploaded_bills ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.transaction_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_access_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.login_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 
--- Public / Authenticated policies for personal management
-CREATE POLICY "Allow public full access to cards" ON public.cards FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access to people" ON public.people FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access to uploaded_bills" ON public.uploaded_bills FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access to transactions" ON public.transactions FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public full access to assignments" ON public.transaction_assignments FOR ALL USING (true) WITH CHECK (true);
+-- Policies (re-runnable)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to cards') THEN
+    CREATE POLICY "Allow public full access to cards" ON public.cards FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to people') THEN
+    CREATE POLICY "Allow public full access to people" ON public.people FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to uploaded_bills') THEN
+    CREATE POLICY "Allow public full access to uploaded_bills" ON public.uploaded_bills FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to transactions') THEN
+    CREATE POLICY "Allow public full access to transactions" ON public.transactions FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to assignments') THEN
+    CREATE POLICY "Allow public full access to assignments" ON public.transaction_assignments FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to payment_requests') THEN
+    CREATE POLICY "Allow public full access to payment_requests" ON public.payment_requests FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to user_access_tokens') THEN
+    CREATE POLICY "Allow public full access to user_access_tokens" ON public.user_access_tokens FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to login_logs') THEN
+    CREATE POLICY "Allow public full access to login_logs" ON public.login_logs FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to notifications_log') THEN
+    CREATE POLICY "Allow public full access to notifications_log" ON public.notifications_log FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to app_settings') THEN
+    CREATE POLICY "Allow public full access to app_settings" ON public.app_settings FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+END $$;
 `;

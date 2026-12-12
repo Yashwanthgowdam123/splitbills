@@ -1,5 +1,15 @@
 import React from 'react';
-import { CreditCard, Users, FileSpreadsheet, Share2, LayoutDashboard, Settings } from 'lucide-react';
+import {
+  CreditCard,
+  Users,
+  FileSpreadsheet,
+  Share2,
+  LayoutDashboard,
+  Settings,
+  CalendarRange,
+  Bell,
+  LogOut,
+} from 'lucide-react';
 import { ActiveTab } from '../types';
 
 interface SidebarProps {
@@ -8,6 +18,9 @@ interface SidebarProps {
   cardsCount: number;
   peopleCount: number;
   transactionsCount: number;
+  pendingAlertsCount: number;
+  adminEmail?: string;
+  onLogout: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -16,63 +29,84 @@ export const Sidebar: React.FC<SidebarProps> = ({
   cardsCount,
   peopleCount,
   transactionsCount,
+  pendingAlertsCount,
+  adminEmail,
+  onLogout,
 }) => {
   const navItems = [
     {
       id: 'dashboard' as ActiveTab,
       label: 'Dashboard',
       icon: LayoutDashboard,
-      badge: null,
+      badge: null as number | null,
+      alertStyle: false,
     },
     {
       id: 'cards' as ActiveTab,
       label: 'Credit Cards',
       icon: CreditCard,
       badge: cardsCount > 0 ? cardsCount : null,
+      alertStyle: false,
+    },
+    {
+      id: 'monthly' as ActiveTab,
+      label: 'Monthly Records',
+      icon: CalendarRange,
+      badge: null as number | null,
+      alertStyle: false,
     },
     {
       id: 'people' as ActiveTab,
       label: 'People',
       icon: Users,
       badge: peopleCount > 0 ? peopleCount : null,
+      alertStyle: false,
     },
     {
       id: 'sorting' as ActiveTab,
       label: 'Bill Sorting',
       icon: FileSpreadsheet,
       badge: transactionsCount > 0 ? transactionsCount : null,
+      alertStyle: false,
     },
     {
       id: 'share' as ActiveTab,
-      label: 'My Share',
+      label: 'My Share & QR',
       icon: Share2,
-      badge: null,
+      badge: null as number | null,
+      alertStyle: false,
+    },
+    {
+      id: 'alerts' as ActiveTab,
+      label: 'Alerts & Logs',
+      icon: Bell,
+      badge: pendingAlertsCount > 0 ? pendingAlertsCount : null,
+      alertStyle: pendingAlertsCount > 0,
     },
     {
       id: 'settings' as ActiveTab,
       label: 'Settings',
       icon: Settings,
-      badge: null,
+      badge: null as number | null,
+      alertStyle: false,
     },
   ];
 
   return (
-    <aside className="w-64 shrink-0 bg-white border-r border-slate-200/80 flex flex-col min-h-screen select-none">
-      {/* Brand Header */}
-      <div className="h-16 px-6 border-b border-slate-200/80 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center text-white font-semibold text-[14px] shadow-xs">
-            CS
-          </div>
-          <div>
-            <div className="text-[15px] font-semibold text-slate-900 leading-tight">CardSplit</div>
-            <div className="text-[12px] text-slate-500 font-normal">Personal Bill Sorter</div>
-          </div>
+    <aside className="w-64 shrink-0 bg-white border-r border-slate-200/80 flex flex-col h-screen overflow-hidden select-none">
+      {/* Brand Header with SplitBills Logo */}
+      <div className="h-16 px-5 border-b border-slate-200/80 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src="/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png"
+            alt="SplitBills Logo"
+            className="h-9 w-auto object-contain shrink-0"
+          />
         </div>
       </div>
 
-      {/* Navigation Links - 14px, Medium as requested */}
-      <nav className="p-3 space-y-1 flex-1">
+      {/* Navigation Links (fixed, non-scrollable left panel) */}
+      <nav className="p-2.5 space-y-0.5 flex-1 overflow-hidden">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -80,18 +114,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               key={item.id}
               onClick={() => onTabChange(item.id)}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-[14px] font-medium transition-colors duration-150 ${
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-[14px] font-medium transition-colors duration-150 ${
                 isActive
                   ? 'bg-slate-100 text-slate-900 font-medium'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-normal'
               }`}
             >
-              <div className="flex items-center gap-3">
-                <Icon className={`w-4 h-4 ${isActive ? 'text-slate-900' : 'text-slate-400'}`} />
-                <span>{item.label}</span>
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-slate-900' : 'text-slate-400'}`} />
+                <span className="truncate">{item.label}</span>
               </div>
               {item.badge !== null && (
-                <span className="text-[12px] font-medium text-slate-600 px-2 py-0.5 rounded-md bg-slate-200/60">
+                <span
+                  className={`text-[12px] font-medium px-2 py-0.5 rounded-md tabular-nums ${
+                    item.alertStyle
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'text-slate-600 bg-slate-200/60'
+                  }`}
+                >
                   {item.badge}
                 </span>
               )}
@@ -100,12 +140,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </nav>
 
-      {/* User / Storage Status footer */}
-      <div className="p-4 border-t border-slate-200/80 bg-slate-50/50">
-        <div className="flex items-center justify-between text-[12px] text-slate-500 font-normal">
-          <span>Personal Usage</span>
-          <span className="text-[12px] text-slate-400">v1.0</span>
-        </div>
+      {/* Signed-in Admin Footer */}
+      <div className="p-3 border-t border-slate-200/80 bg-slate-50/50 space-y-2 shrink-0">
+        {adminEmail && (
+          <div className="px-1 text-[11px] text-slate-500 truncate" title={adminEmail}>
+            Admin: <span className="font-medium text-slate-700">{adminEmail}</span>
+          </div>
+        )}
+        <button
+          onClick={onLogout}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-[13px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-colors"
+        >
+          <LogOut className="w-4 h-4 text-slate-500" />
+          <span>Sign Out</span>
+        </button>
       </div>
     </aside>
   );

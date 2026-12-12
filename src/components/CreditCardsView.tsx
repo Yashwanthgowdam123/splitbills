@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, CreditCard as CardIcon, AlertCircle, X, Check, Lock } from 'lucide-react';
+import { Plus, Edit2, Trash2, CreditCard as CardIcon, AlertCircle, X, Check } from 'lucide-react';
 import { CreditCard, CardNetwork } from '../types';
 
 interface CreditCardsViewProps {
   cards: CreditCard[];
   onSaveCard: (card: Omit<CreditCard, 'id' | 'created_at'> & { id?: string }) => Promise<void>;
   onDeleteCard: (id: string) => Promise<void>;
-  isUnlocked: boolean;
-  onRequireUnlock: (action: () => void, description?: string) => void;
 }
 
 const NETWORKS: CardNetwork[] = ['Visa', 'MasterCard', 'RuPay', 'Amex', 'Diners Club'];
@@ -17,8 +15,6 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   cards,
   onSaveCard,
   onDeleteCard,
-  isUnlocked,
-  onRequireUnlock,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<CreditCard | null>(null);
@@ -35,31 +31,27 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const openAddModal = () => {
-    onRequireUnlock(() => {
-      setEditingCard(null);
-      setIssuer('HDFC');
-      setCardName('');
-      setNetwork('Visa');
-      setBillDueDate('11th of month');
-      setStatementDate('20th of month');
-      setLast4Digits('');
-      setErrorMsg('');
-      setIsModalOpen(true);
-    }, 'Adding credit cards requires admin authorization.');
+    setEditingCard(null);
+    setIssuer('HDFC');
+    setCardName('');
+    setNetwork('Visa');
+    setBillDueDate('11th of month');
+    setStatementDate('20th of month');
+    setLast4Digits('');
+    setErrorMsg('');
+    setIsModalOpen(true);
   };
 
   const openEditModal = (card: CreditCard) => {
-    onRequireUnlock(() => {
-      setEditingCard(card);
-      setIssuer(card.issuer);
-      setCardName(card.card_name);
-      setNetwork(card.network);
-      setBillDueDate(card.bill_due_date);
-      setStatementDate(card.statement_date);
-      setLast4Digits(card.last_4_digits || '');
-      setErrorMsg('');
-      setIsModalOpen(true);
-    }, 'Editing credit card details requires admin authorization.');
+    setEditingCard(card);
+    setIssuer(card.issuer);
+    setCardName(card.card_name);
+    setNetwork(card.network);
+    setBillDueDate(card.bill_due_date);
+    setStatementDate(card.statement_date);
+    setLast4Digits(card.last_4_digits || '');
+    setErrorMsg('');
+    setIsModalOpen(true);
   };
 
   const closeModal = () => {
@@ -101,9 +93,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   };
 
   const handleDeleteClick = (id: string) => {
-    onRequireUnlock(() => {
-      setDeleteConfirmId(id);
-    }, 'Deleting credit cards requires admin authorization.');
+    setDeleteConfirmId(id);
   };
 
   const handleDelete = async (id: string) => {
@@ -130,7 +120,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs"
         >
           <Plus className="w-4 h-4" />
-          <span>Add Credit Card {!isUnlocked && <Lock className="w-3.5 h-3.5 text-amber-300 inline ml-1" />}</span>
+          <span>Add Credit Card</span>
         </button>
       </div>
 
