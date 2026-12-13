@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Temporary AI Studio chat screenshots & user upload attachments
+public/assets/aistudio/*
+!public/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png
+
