@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { AppSettings, WhatsAppSettings, NotificationLog } from '../src/types';
+import type { WhatsAppSettings } from '../src/types/index.ts';
 
 export interface WhatsAppConfig {
   accessToken: string;

@@ -18,8 +18,8 @@ import {
   sendWhatsAppTextMessage,
   sendWhatsAppMedia,
   buildWhatsAppClickToChatUrl,
-} from './whatsappService';
-import type { WhatsAppSettings, WhatsAppMetrics } from '../src/types';
+} from './whatsappService.ts';
+import type { WhatsAppSettings, WhatsAppMetrics } from '../src/types/index.ts';
 
 dns.setDefaultResultOrder('ipv4first');
 

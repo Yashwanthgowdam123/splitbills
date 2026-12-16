@@ -95,15 +95,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
       .then((st) => {
         if (active) setAdminStatus(st);
       })
-      .catch(() => {
+      .catch((err) => {
         if (active) {
-          setAdminStatus({
-            configured: false,
-            needsSetup: true,
-            hasAdminEmail: false,
-            totpEnrolled: false,
-            resendConfigured: false,
-          });
+          setAdminError(
+            err?.message || 'Unable to connect to the SplitBills API server. Please try again.'
+          );
         }
       });
     return () => {
