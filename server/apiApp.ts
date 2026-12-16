@@ -2,8 +2,10 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import dns from 'node:dns';
+import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
@@ -1057,6 +1059,262 @@ function resolveAppOrigin(req: Request): string {
   return `${proto.split(',')[0].trim()}://${host.split(',')[0].trim()}`;
 }
 
+function sanitizeHttpUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '#';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {}
+  return '#';
+}
+
+let cachedEmailLogoBuffer: Buffer | null | undefined;
+function getEmailLogoBuffer(): Buffer | null {
+  if (cachedEmailLogoBuffer !== undefined) return cachedEmailLogoBuffer;
+  try {
+    const logoPath = path.join(
+      process.cwd(),
+      'public',
+      'assets',
+      'aistudio',
+      'SplitBills_Receipt_Logo_f735dcb3.png'
+    );
+    if (fs.existsSync(logoPath)) {
+      cachedEmailLogoBuffer = fs.readFileSync(logoPath);
+      return cachedEmailLogoBuffer;
+    }
+  } catch {}
+  cachedEmailLogoBuffer = null;
+  return null;
+}
+
+function resolveEmailLogoSrc(origin: string): string {
+  if (getEmailLogoBuffer()) {
+    return 'cid:splitbills-logo';
+  }
+  const safeOrigin = sanitizeHttpUrl(origin);
+  if (safeOrigin === '#') {
+    return '/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png';
+  }
+  return `${safeOrigin.replace(/\/$/, '')}/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png`;
+}
+
+function renderSplitBillsEmailShell(opts: {
+  origin: string;
+  docTitle: string;
+  bodyHtml: string;
+}): string {
+  const logoSrc = escapeHtml(resolveEmailLogoSrc(opts.origin));
+  return [
+    '<!doctype html>',
+    '<html lang="en" xmlns="http://www.w3.org/1999/xhtml">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+    '<meta http-equiv="X-UA-Compatible" content="IE=edge">',
+    '<meta name="x-apple-disable-message-reformatting">',
+    `<title>${escapeHtml(opts.docTitle)}</title>`,
+    '<style type="text/css">',
+    'html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }',
+    'table, td { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }',
+    'img { border: 0; outline: none; text-decoration: none; max-width: 100%; height: auto; -ms-interpolation-mode: bicubic; }',
+    '.sb-card { width: 100% !important; max-width: 680px !important; table-layout: fixed; }',
+    '.sb-inner-table { width: 100% !important; table-layout: fixed; }',
+    '.sb-digit-table { border-collapse: separate !important; border-spacing: 5px !important; width: auto !important; }',
+    '.sb-wrap-text { word-break: break-word; overflow-wrap: anywhere; }',
+    '@media only screen and (max-width: 600px) {',
+    '  .sb-outer-pad { padding: 12px 8px !important; }',
+    '  .sb-card { border-radius: 10px !important; }',
+    '  .sb-hdr-pad { padding: 18px 18px !important; }',
+    '  .sb-body-pad { padding: 22px 18px !important; }',
+    '  .sb-ftr-pad { padding: 16px 18px !important; }',
+    '  .sb-title { font-size: 21px !important; line-height: 1.28 !important; }',
+    '  .sb-greeting { padding: 18px 0 6px !important; font-size: 15px !important; }',
+    '  .sb-intro { padding-bottom: 18px !important; font-size: 14px !important; }',
+    '  .sb-box-pad { padding: 18px 10px !important; }',
+    '  .sb-summary-pad { padding: 15px 14px !important; font-size: 14px !important; }',
+    '  .sb-amount { font-size: 23px !important; }',
+    '  .sb-otp-code { font-size: 28px !important; letter-spacing: 6px !important; }',
+    '  .sb-digit-table { border-spacing: 4px !important; }',
+    '  .sb-digit-cell { width: 34px !important; height: 44px !important; font-size: 22px !important; }',
+    '  .sb-cta-pad { padding: 20px 0 !important; }',
+    '  .sb-cta-btn { display: block !important; width: 100% !important; box-sizing: border-box !important; padding: 14px 16px !important; font-size: 14px !important; text-align: center !important; }',
+    '  .sb-logo-hdr { width: 165px !important; }',
+    '  .sb-logo-ftr { width: 108px !important; }',
+    '}',
+    '@media only screen and (max-width: 380px) {',
+    '  .sb-outer-pad { padding: 8px 6px !important; }',
+    '  .sb-hdr-pad { padding: 16px 14px !important; }',
+    '  .sb-body-pad { padding: 18px 14px !important; }',
+    '  .sb-ftr-pad { padding: 14px 14px !important; }',
+    '  .sb-title { font-size: 19px !important; }',
+    '  .sb-otp-code { font-size: 24px !important; letter-spacing: 4px !important; }',
+    '  .sb-digit-table { border-spacing: 3px !important; }',
+    '  .sb-digit-cell { width: 29px !important; height: 39px !important; font-size: 19px !important; border-radius: 6px !important; }',
+    '  .sb-amount { font-size: 21px !important; }',
+    '  .sb-ftr-sep { display: none !important; }',
+    '  .sb-ftr-tag { display: block !important; margin-top: 6px !important; }',
+    '}',
+    '</style>',
+    '</head>',
+    '<body style="margin:0;padding:0;width:100%;background:#eef3fa;font-family:Arial,Helvetica,sans-serif;color:#102747;">',
+    '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:#eef3fa;">',
+    '<tr><td align="center" class="sb-outer-pad" style="padding:24px 10px;">',
+    '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="sb-card" style="width:100%;max-width:680px;margin:0 auto;background:#ffffff;border:1px solid #d7e1ef;border-radius:14px;overflow:hidden;">',
+    '<tr><td class="sb-hdr-pad" style="background:#ffffff;border-top:7px solid #0754b8;padding:22px 28px;">',
+    `<img src="${logoSrc}" alt="SplitBills" width="200" class="sb-logo-hdr" style="display:block;width:200px;max-width:100%;height:auto;border:0;">`,
+    '<div style="font-size:12px;color:#536780;margin-top:8px;">Shared Expenses. Made Simple.</div>',
+    '</td></tr>',
+    '<tr><td height="8" style="height:8px;line-height:8px;font-size:1px;background:#0754b8;background-image:linear-gradient(110deg,#092344 0%,#092344 40%,#0754b8 40%,#0754b8 75%,#55a6f8 75%);">&nbsp;</td></tr>',
+    `<tr><td class="sb-body-pad" style="padding:30px 26px;">${opts.bodyHtml}</td></tr>`,
+    '<tr><td class="sb-ftr-pad" style="background:#e7f1fc;border-bottom:6px solid #0754b8;padding:18px 26px;">',
+    `<img src="${logoSrc}" width="120" alt="SplitBills" class="sb-logo-ftr" style="vertical-align:middle;width:120px;max-width:100%;height:auto;border:0;">`,
+    '<span class="sb-ftr-sep" style="font-size:12px;color:#42536a;">&nbsp; | &nbsp;</span>',
+    '<span class="sb-ftr-tag" style="font-size:12px;color:#42536a;">Shared Expenses. Made Simple.</span>',
+    '</td></tr>',
+    '</table>',
+    '</td></tr>',
+    '</table>',
+    '</body>',
+    '</html>',
+  ].join('');
+}
+
+function renderOtpEmailHtml(opts: {
+  origin: string;
+  title: string;
+  recipientName?: string;
+  introText: string;
+  otpLabel?: string;
+  otpCode: string;
+  ctaUrl: string;
+  ctaLabel: string;
+  noticeText: string;
+}): string {
+  const safeName = escapeHtml(opts.recipientName || 'there');
+  const safeCtaUrl = escapeHtml(sanitizeHttpUrl(opts.ctaUrl));
+  const otpLabel = escapeHtml(opts.otpLabel || 'Your One-Time Password');
+  const bodyHtml = [
+    '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="sb-inner-table" style="width:100%;table-layout:fixed;">',
+    `<tr><td class="sb-title sb-wrap-text" style="font-size:25px;font-weight:bold;line-height:1.3;color:#092344;">${escapeHtml(opts.title)}</td></tr>`,
+    `<tr><td class="sb-greeting sb-wrap-text" style="padding:24px 0 8px;font-size:16px;font-weight:bold;color:#102747;">Hi ${safeName},</td></tr>`,
+    `<tr><td class="sb-intro sb-wrap-text" style="padding-bottom:22px;font-size:15px;line-height:1.65;color:#42536a;">${escapeHtml(opts.introText)}</td></tr>`,
+    '<tr><td align="center" class="sb-box-pad" style="padding:22px 10px;background:#e7f1fc;border-radius:10px;">',
+    `<div style="font-size:14px;color:#42536a;margin-bottom:12px;">${otpLabel}</div>`,
+    `<div class="sb-otp-code" style="font-size:36px;letter-spacing:9px;font-weight:bold;color:#092344;line-height:1.2;word-break:break-word;">${escapeHtml(opts.otpCode)}</div>`,
+    '</td></tr>',
+    `<tr><td align="center" class="sb-cta-pad" style="padding:25px 0;"><a href="${safeCtaUrl}" class="sb-cta-btn" style="display:inline-block;background:#0754b8;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:16px 26px;border-radius:8px;max-width:100%;box-sizing:border-box;">${escapeHtml(opts.ctaLabel)} &nbsp; &#8599;</a></td></tr>`,
+    `<tr><td class="sb-wrap-text" style="border-top:1px solid #dce4ef;padding-top:18px;font-size:12px;line-height:1.6;color:#536780;text-align:center;">${escapeHtml(opts.noticeText)}</td></tr>`,
+    '</table>',
+  ].join('');
+  return renderSplitBillsEmailShell({
+    origin: opts.origin,
+    docTitle: opts.title,
+    bodyHtml,
+  });
+}
+
+function renderCardEmailHtml(opts: {
+  origin: string;
+  title: string;
+  titleColor?: string;
+  recipientName?: string;
+  introHtml: string;
+  highlightBox?: {
+    label: string;
+    value: string;
+    valueColor?: string;
+    details?: Array<{ label: string; value: string; valueColor?: string }>;
+  };
+  accessCode?: string;
+  accessCodeLabel?: string;
+  ctaUrl?: string;
+  ctaLabel?: string;
+  secondaryCtaUrl?: string;
+  secondaryCtaLabel?: string;
+  secondaryCtaBg?: string;
+  noticeText: string;
+}): string {
+  const safeName = escapeHtml(opts.recipientName || 'there');
+  const titleColor = opts.titleColor || '#092344';
+
+  const highlightRows: string[] = [];
+  if (opts.highlightBox) {
+    const valColor = opts.highlightBox.valueColor || '#092344';
+    const details = opts.highlightBox.details || [];
+    const detailsHtml =
+      details.length > 0
+        ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin-top:12px;border-top:1px solid #cde0f7;">${details
+            .map(
+              (d) =>
+                `<tr><td class="sb-wrap-text" style="padding:8px 0 0;font-size:13px;line-height:1.5;color:#42536a;"><strong style="color:#092344;">${escapeHtml(d.label)}:</strong> <span style="color:${d.valueColor || '#102747'};">${escapeHtml(d.value)}</span></td></tr>`
+            )
+            .join('')}</table>`
+        : '';
+    highlightRows.push(
+      `<tr><td class="sb-summary-pad sb-wrap-text" style="padding:18px;background:#edf5ff;border:1px solid #bfd7f5;border-radius:10px;color:#092344;font-size:15px;">${escapeHtml(opts.highlightBox.label)}<br><strong class="sb-amount" style="font-size:28px;color:${valColor};line-height:1.25;display:inline-block;margin-top:4px;">${escapeHtml(opts.highlightBox.value)}</strong>${detailsHtml}</td></tr>`,
+      '<tr><td height="16" style="height:16px;line-height:16px;font-size:1px;">&nbsp;</td></tr>'
+    );
+  }
+
+  let codeBlockHtml = '';
+  if (opts.accessCode) {
+    const digits = String(opts.accessCode).trim().split('');
+    const digitCells = digits
+      .map(
+        (d) =>
+          `<td class="sb-digit-cell" style="background:#ffffff;border:1px solid #bdd4ef;border-radius:7px;text-align:center;vertical-align:middle;width:40px;height:52px;font-size:28px;font-weight:bold;color:#092344;">${escapeHtml(d)}</td>`
+      )
+      .join('');
+    codeBlockHtml = [
+      '<tr><td align="center" class="sb-box-pad" style="padding:22px 8px;background:#e7f1fc;border-radius:10px;">',
+      `<div style="font-size:14px;color:#42536a;margin-bottom:12px;">${escapeHtml(opts.accessCodeLabel || 'Your Temporary Access Code')}</div>`,
+      `<table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0" class="sb-digit-table" style="margin:0 auto;border-collapse:separate;border-spacing:5px;"><tr>${digitCells}</tr></table>`,
+      '</td></tr>',
+    ].join('');
+  }
+
+  const ctaParts: string[] = [];
+  if (opts.ctaUrl && opts.ctaLabel) {
+    const safePrimary = escapeHtml(sanitizeHttpUrl(opts.ctaUrl));
+    ctaParts.push(
+      `<a href="${safePrimary}" class="sb-cta-btn" style="display:inline-block;background:#0754b8;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:16px 26px;border-radius:8px;max-width:100%;box-sizing:border-box;">${escapeHtml(opts.ctaLabel)} &nbsp; &#8599;</a>`
+    );
+  }
+  if (opts.secondaryCtaUrl && opts.secondaryCtaLabel) {
+    const safeSecondary = escapeHtml(sanitizeHttpUrl(opts.secondaryCtaUrl));
+    const secBg = opts.secondaryCtaBg || '#059669';
+    ctaParts.push(
+      `<div style="height:12px;line-height:12px;font-size:1px;">&nbsp;</div><a href="${safeSecondary}" class="sb-cta-btn" style="display:inline-block;background:${secBg};color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:13px 22px;border-radius:8px;max-width:100%;box-sizing:border-box;">${escapeHtml(opts.secondaryCtaLabel)} &nbsp; &#8599;</a>`
+    );
+  }
+  const ctaHtml =
+    ctaParts.length > 0
+      ? `<tr><td align="center" class="sb-cta-pad" style="padding:24px 0;">${ctaParts.join('')}</td></tr>`
+      : '<tr><td height="10" style="height:10px;line-height:10px;font-size:1px;">&nbsp;</td></tr>';
+
+  const bodyHtml = [
+    '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="sb-inner-table" style="width:100%;table-layout:fixed;">',
+    `<tr><td class="sb-title sb-wrap-text" style="font-size:25px;font-weight:bold;line-height:1.3;color:${titleColor};">${escapeHtml(opts.title)}</td></tr>`,
+    `<tr><td class="sb-greeting sb-wrap-text" style="padding:24px 0 8px;font-size:16px;font-weight:bold;color:#102747;">Hi ${safeName},</td></tr>`,
+    `<tr><td class="sb-intro sb-wrap-text" style="padding-bottom:22px;font-size:15px;line-height:1.65;color:#42536a;">${opts.introHtml}</td></tr>`,
+    ...highlightRows,
+    codeBlockHtml,
+    ctaHtml,
+    `<tr><td class="sb-wrap-text" style="border-top:1px solid #dce4ef;padding-top:18px;font-size:12px;line-height:1.6;color:#536780;text-align:center;">${escapeHtml(opts.noticeText)}</td></tr>`,
+    '</table>',
+  ].join('');
+
+  return renderSplitBillsEmailShell({
+    origin: opts.origin,
+    docTitle: opts.title,
+    bodyHtml,
+  });
+}
+
 async function recordLoginLog(entry: {
   person_id?: string | null;
   person_name: string;
@@ -1224,11 +1482,23 @@ async function sendAndLogEmail(params: {
   if (apiKey && params.recipientEmail) {
     try {
       const resend = new Resend(apiKey);
+      const logoBuffer = params.html.includes('cid:splitbills-logo') ? getEmailLogoBuffer() : null;
+      const attachments = logoBuffer
+        ? [
+            {
+              filename: 'splitbills-logo.png',
+              content: logoBuffer,
+              contentId: 'splitbills-logo',
+            },
+          ]
+        : undefined;
+
       let result = await resend.emails.send({
         from: fromEmail,
         to: [params.recipientEmail],
         subject: params.subject,
         html: params.html,
+        ...(attachments ? { attachments } : {}),
       });
 
       // Auto-retry subdomain variation if Resend reports unauthorized domain
@@ -1254,6 +1524,7 @@ async function sendAndLogEmail(params: {
                 to: [params.recipientEmail],
                 subject: params.subject,
                 html: params.html,
+                ...(attachments ? { attachments } : {}),
               });
               if (!retryResult.error) {
                 result = retryResult;
@@ -1955,25 +2226,23 @@ export function createApiApp() {
     };
     await saveAdminMfaChallenge(challenge);
 
+    const adminOrigin = resolveAppOrigin(params.req);
     const log = await sendAndLogEmail({
       type: 'admin_mfa_otp',
       recipientEmail: params.email,
       recipientName: 'SplitBills Admin',
       subject: `SplitBills Admin Verification OTP: ${otp}`,
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
-          <h2 style="margin:0 0 8px;color:#0f172a;">SplitBills Admin Login OTP</h2>
-          <p style="color:#475569;font-size:14px;line-height:1.6;">
-            Enter this 6-digit Email OTP along with your Authenticator MFA code to sign in as Admin on SplitBills:
-          </p>
-          <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:18px 0;text-align:center;">
-            <div style="font-size:30px;font-weight:700;letter-spacing:8px;color:#0f172a;">${otp}</div>
-          </div>
-          <p style="color:#64748b;font-size:12px;line-height:1.5;">
-            This OTP expires in 10 minutes. Never share this code with anyone.
-          </p>
-        </div>
-      `,
+      html: renderOtpEmailHtml({
+        origin: adminOrigin,
+        title: 'SplitBills Admin Login OTP',
+        recipientName: 'Admin',
+        introText:
+          'Use the 6-digit Email OTP below first, then verify your Authenticator MFA code to sign in to SplitBills Admin.',
+        otpCode: otp,
+        ctaUrl: adminOrigin,
+        ctaLabel: 'Open SplitBills Admin',
+        noticeText: 'This OTP expires in 10 minutes. Do not share it with anyone.',
+      }),
       plainMessage: `Admin login Email OTP dispatched to ${maskEmail(params.email)}.`,
     });
 
@@ -2252,21 +2521,23 @@ export function createApiApp() {
     challenge.expires_at = new Date(Date.now() + 10 * 60 * 1000).toISOString();
     await saveAdminMfaChallenge(challenge);
 
+    const adminOrigin = resolveAppOrigin(req);
     const log = await sendAndLogEmail({
       type: 'admin_mfa_otp',
       recipientEmail: challenge.email,
       recipientName: 'SplitBills Admin',
       subject: `SplitBills Admin Verification OTP: ${otp}`,
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
-          <h2 style="margin:0 0 8px;color:#0f172a;">New SplitBills Admin OTP</h2>
-          <p style="color:#475569;font-size:14px;">Enter this 6-digit Email OTP along with your Authenticator MFA code:</p>
-          <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:18px 0;text-align:center;">
-            <div style="font-size:30px;font-weight:700;letter-spacing:8px;color:#0f172a;">${otp}</div>
-          </div>
-          <p style="color:#64748b;font-size:12px;">Expires in 10 minutes.</p>
-        </div>
-      `,
+      html: renderOtpEmailHtml({
+        origin: adminOrigin,
+        title: 'SplitBills Admin Login OTP',
+        recipientName: 'Admin',
+        introText:
+          'Use this fresh 6-digit Email OTP first, then enter your Authenticator MFA code to sign in to SplitBills Admin.',
+        otpCode: otp,
+        ctaUrl: adminOrigin,
+        ctaLabel: 'Open SplitBills Admin',
+        noticeText: 'This OTP expires in 10 minutes. Do not share it with anyone.',
+      }),
       plainMessage: `Resent Admin Email OTP to ${maskEmail(challenge.email)}.`,
     });
 
@@ -3452,39 +3723,34 @@ export function createApiApp() {
     const origin = resolveAppOrigin(req);
     const portalUrl = `${origin}/?portal_token=${encodeURIComponent(rawToken)}&email=${encodeURIComponent(cleanEmail)}`;
 
-    const safeName = escapeHtml(personName || 'there');
-    const safeCustom = customMessage ? `<p style="color:#475569;font-size:14px;">${escapeHtml(customMessage)}</p>` : '';
     const waClickToChatUrl =
       state.settings.whatsapp?.enabled && state.settings.whatsapp?.business_phone_number
         ? buildWhatsAppClickToChatUrl(state.settings.whatsapp.business_phone_number, 'GET PAYMENT DETAILS')
         : '';
-    const waEmailSection = waClickToChatUrl
-      ? `<p style="text-align:center;margin:14px 0;">
-          <a href="${waClickToChatUrl}" style="display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;">Get Instant Details on WhatsApp</a>
-        </p>`
+    const customNoteHtml = customMessage
+      ? `<br><br><span style="color:#102747;">${escapeHtml(customMessage)}</span>`
       : '';
-    const html = `
-      <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
-        <h2 style="margin:0 0 8px;color:#0f172a;">SplitBills Statement Access</h2>
-        <p style="color:#475569;font-size:14px;line-height:1.6;">Hi ${safeName},</p>
-        <p style="color:#475569;font-size:14px;line-height:1.6;">
-          You have been invited to view your shared credit card expenses, download PDF statements, pay via UPI QR, and mark payments on <strong>SplitBills</strong>.
-        </p>
-        ${pendingTotal > 0 ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:16px 0;"><div style="font-size:12px;color:#64748b;">Current Pending Amount</div><div style="font-size:22px;font-weight:700;color:#0f172a;">${formatInr(pendingTotal)}</div></div>` : ''}
-        ${safeCustom}
-        <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:18px 0;text-align:center;">
-          <div style="font-size:12px;color:#475569;margin-bottom:6px;">Your Temporary Access Code</div>
-          <div style="font-size:28px;font-weight:700;letter-spacing:6px;color:#0f172a;">${tempCode}</div>
-        </div>
-        <p style="text-align:center;margin:24px 0;">
-          <a href="${portalUrl}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;font-size:14px;">Open Your SplitBills Portal</a>
-        </p>
-        ${waEmailSection}
-        <p style="color:#64748b;font-size:12px;line-height:1.5;">
-          This secure link and temporary code expire in 7 days. Never share this code with anyone else.
-        </p>
-      </div>
-    `;
+    const html = renderCardEmailHtml({
+      origin,
+      title: 'SplitBills Statement Access',
+      recipientName: personName || 'there',
+      introHtml: `You have been invited to view your shared credit card expenses, download PDF statements, pay via UPI QR, and mark payments on <strong>SplitBills</strong>.${customNoteHtml}`,
+      highlightBox:
+        pendingTotal > 0
+          ? {
+              label: 'Current Pending Amount',
+              value: formatInr(pendingTotal),
+            }
+          : undefined,
+      accessCode: tempCode,
+      accessCodeLabel: 'Your Temporary Access Code',
+      ctaUrl: portalUrl,
+      ctaLabel: 'Open Your SplitBills Portal',
+      secondaryCtaUrl: waClickToChatUrl || undefined,
+      secondaryCtaLabel: waClickToChatUrl ? 'Get Instant Details on WhatsApp' : undefined,
+      secondaryCtaBg: '#059669',
+      noticeText: 'This secure link and temporary code expire in 7 days. Never share this code with anyone else.',
+    });
 
     const log = await sendAndLogEmail({
       type: 'invite_otp',
@@ -3569,12 +3835,16 @@ export function createApiApp() {
       recipientEmail: profileEmail,
       recipientName: person.name,
       subject: `SplitBills Login OTP: ${tempCode}`,
-      html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-        <h2 style="margin:0 0 8px;color:#0f172a;">SplitBills Member Login OTP</h2>
-        <p style="color:#475569;font-size:14px;">Hi ${escapeHtml(person.name)}, use this 6-digit OTP to access your personal statement portal:</p>
-        <div style="background:#f1f5f9;border-radius:8px;padding:14px;text-align:center;margin:16px 0;font-size:26px;font-weight:700;letter-spacing:6px;color:#0f172a;">${tempCode}</div>
-        <p style="text-align:center;"><a href="${portalUrl}" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-size:14px;">Open SplitBills Portal</a></p>
-      </div>`,
+      html: renderOtpEmailHtml({
+        origin,
+        title: 'SplitBills Member Login OTP',
+        recipientName: person.name,
+        introText: 'Use the 6-digit OTP below to access your personal statement portal on SplitBills.',
+        otpCode: tempCode,
+        ctaUrl: portalUrl,
+        ctaLabel: 'Open SplitBills Portal',
+        noticeText: 'This OTP is valid for a limited time. Do not share it with anyone.',
+      }),
       plainMessage: `Member login OTP sent to ${profileEmail}.`,
       relatedPersonId: person.id,
     });
@@ -3855,28 +4125,36 @@ export function createApiApp() {
     // Alert Admin via Email (Resend)
     const adminEmail = (state.settings.admin_email || process.env.ADMIN_EMAIL || '').trim();
     const origin = resolveAppOrigin(req);
+    const alertDetails: Array<{ label: string; value: string }> = [
+      { label: 'Member', value: `${personName} (${personEmail || 'No email'})` },
+      { label: 'Scope', value: paymentReq.card_name || 'All Cards' },
+    ];
+    if (paymentReq.utr_reference) {
+      alertDetails.push({ label: 'UTR / Ref', value: paymentReq.utr_reference });
+    }
+    if (paymentReq.note) {
+      alertDetails.push({ label: 'Note', value: paymentReq.note });
+    }
+
     const alertLog = await sendAndLogEmail({
       type: 'payment_marked_alert',
       recipientEmail: adminEmail,
       recipientName: 'SplitBills Admin',
       subject: `Payment Alert: ${personName} marked ${formatInr(totalAmount)} as Paid`,
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-          <h2 style="margin:0 0 8px;color:#0f172a;">Payment Marked as Paid</h2>
-          <p style="color:#475569;font-size:14px;">
-            <strong>${escapeHtml(personName)}</strong> (${escapeHtml(personEmail)}) marked their payment as paid and is awaiting your approval.
-          </p>
-          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:16px 0;">
-            <p style="margin:4px 0;font-size:14px;"><strong>Amount:</strong> ${formatInr(totalAmount)}</p>
-            <p style="margin:4px 0;font-size:14px;"><strong>Scope:</strong> ${escapeHtml(paymentReq.card_name || 'All Cards')}</p>
-            ${paymentReq.utr_reference ? `<p style="margin:4px 0;font-size:14px;"><strong>UTR / Ref:</strong> ${escapeHtml(paymentReq.utr_reference)}</p>` : ''}
-            ${paymentReq.note ? `<p style="margin:4px 0;font-size:14px;"><strong>Note:</strong> ${escapeHtml(paymentReq.note)}</p>` : ''}
-          </div>
-          <p style="text-align:center;margin-top:20px;">
-            <a href="${origin}" style="display:inline-block;background:#0f172a;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:600;">Review in SplitBills Admin Alerts</a>
-          </p>
-        </div>
-      `,
+      html: renderCardEmailHtml({
+        origin,
+        title: 'Payment Marked as Paid',
+        recipientName: 'Admin',
+        introHtml: `<strong>${escapeHtml(personName)}</strong> (${escapeHtml(personEmail)}) marked their payment as paid and is awaiting your approval.`,
+        highlightBox: {
+          label: 'Amount Marked as Paid',
+          value: formatInr(totalAmount),
+          details: alertDetails,
+        },
+        ctaUrl: origin,
+        ctaLabel: 'Review in SplitBills Admin Alerts',
+        noticeText: 'Open SplitBills Admin Alerts to verify the UTR/reference and approve or return this payment request.',
+      }),
       plainMessage: `${personName} marked ${formatInr(totalAmount)} (${paymentReq.card_name}) as Paid. Ref: ${paymentReq.utr_reference || 'N/A'}`,
       relatedPersonId: personId,
       relatedRequestId: requestId,
@@ -4033,15 +4311,31 @@ export function createApiApp() {
     }
 
     if (target.person_email) {
+      const origin = resolveAppOrigin(req);
       await sendAndLogEmail({
         type: 'payment_approved',
         recipientEmail: target.person_email,
         recipientName: target.person_name,
         subject: `Payment Approved: ${formatInr(target.amount)} (${target.card_name || 'SplitBills'})`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-          <h2 style="margin:0 0 8px;color:#15803d;">Payment Approved</h2>
-          <p style="color:#475569;font-size:14px;">Hi ${escapeHtml(target.person_name)}, your payment of <strong>${formatInr(target.amount)}</strong> for <strong>${escapeHtml(target.card_name || 'All Cards')}</strong> has been verified and marked as Paid by Admin.</p>
-        </div>`,
+        html: renderCardEmailHtml({
+          origin,
+          title: 'Payment Approved',
+          titleColor: '#15803d',
+          recipientName: target.person_name || 'there',
+          introHtml: `Your payment of <strong>${escapeHtml(formatInr(target.amount))}</strong> for <strong>${escapeHtml(target.card_name || 'All Cards')}</strong> has been verified and marked as Paid by Admin.`,
+          highlightBox: {
+            label: 'Approved Payment Amount',
+            value: formatInr(target.amount),
+            valueColor: '#15803d',
+            details: [
+              { label: 'Scope', value: target.card_name || 'All Cards' },
+              { label: 'Status', value: 'Paid & Verified', valueColor: '#15803d' },
+            ],
+          },
+          ctaUrl: origin,
+          ctaLabel: 'Open SplitBills Portal',
+          noticeText: 'You can view your updated ledger and download receipts anytime from your SplitBills portal.',
+        }),
         plainMessage: `Approved payment of ${formatInr(target.amount)} from ${target.person_name}.`,
         relatedPersonId: target.person_id,
         relatedRequestId: reqId,
@@ -4106,17 +4400,31 @@ export function createApiApp() {
     }
 
     if (target.person_email) {
+      const origin = resolveAppOrigin(req);
       await sendAndLogEmail({
         type: 'payment_rejected',
         recipientEmail: target.person_email,
         recipientName: target.person_name,
         subject: `Payment Update: ${formatInr(target.amount)} needs attention`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-          <h2 style="margin:0 0 8px;color:#b91c1c;">Payment Request Returned</h2>
-          <p style="color:#475569;font-size:14px;">Hi ${escapeHtml(target.person_name)}, your payment submission of <strong>${formatInr(target.amount)}</strong> was not approved.</p>
-          <p style="color:#475569;font-size:14px;"><strong>Reason:</strong> ${escapeHtml(reason)}</p>
-          <p style="color:#64748b;font-size:13px;">Please check your UPI reference and re-submit from your SplitBills portal.</p>
-        </div>`,
+        html: renderCardEmailHtml({
+          origin,
+          title: 'Payment Request Returned',
+          titleColor: '#b91c1c',
+          recipientName: target.person_name || 'there',
+          introHtml: `Your payment submission of <strong>${escapeHtml(formatInr(target.amount))}</strong> could not be approved yet. Please check your UPI reference and re-submit from your SplitBills portal.`,
+          highlightBox: {
+            label: 'Returned Payment Amount',
+            value: formatInr(target.amount),
+            valueColor: '#b91c1c',
+            details: [
+              { label: 'Scope', value: target.card_name || 'All Cards' },
+              { label: 'Reason', value: reason, valueColor: '#b91c1c' },
+            ],
+          },
+          ctaUrl: origin,
+          ctaLabel: 'Open SplitBills Portal',
+          noticeText: 'If you have already completed the transfer, reply with your transaction reference or re-submit in SplitBills.',
+        }),
         plainMessage: `Rejected payment of ${formatInr(target.amount)} from ${target.person_name}. Reason: ${reason}`,
         relatedPersonId: target.person_id,
         relatedRequestId: reqId,
@@ -4220,15 +4528,31 @@ export function createApiApp() {
     }
 
     if (nextStatus === 'paid' && person?.email) {
+      const origin = resolveAppOrigin(req);
       await sendAndLogEmail({
         type: 'direct_paid',
         recipientEmail: person.email,
         recipientName: person.name,
         subject: `Marked as Paid: ${formatInr(totalAmount)} (${cardDisplay})`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-          <h2 style="margin:0 0 8px;color:#15803d;">Payment Recorded</h2>
-          <p style="color:#475569;font-size:14px;">Hi ${escapeHtml(person.name)}, Admin has marked <strong>${formatInr(totalAmount)}</strong> (${escapeHtml(cardDisplay)}) as Paid on your SplitBills ledger.</p>
-        </div>`,
+        html: renderCardEmailHtml({
+          origin,
+          title: 'Payment Recorded',
+          titleColor: '#15803d',
+          recipientName: person.name || 'there',
+          introHtml: `Admin has marked <strong>${escapeHtml(formatInr(totalAmount))}</strong> (${escapeHtml(cardDisplay)}) as Paid on your SplitBills ledger.`,
+          highlightBox: {
+            label: 'Recorded Payment Amount',
+            value: formatInr(totalAmount),
+            valueColor: '#15803d',
+            details: [
+              { label: 'Scope', value: cardDisplay },
+              { label: 'Status', value: 'Paid', valueColor: '#15803d' },
+            ],
+          },
+          ctaUrl: origin,
+          ctaLabel: 'Open SplitBills Portal',
+          noticeText: 'You can view your updated balance and statement history anytime on SplitBills.',
+        }),
         plainMessage: `Admin directly marked ${formatInr(totalAmount)} (${cardDisplay}) as Paid for ${person.name}.`,
         relatedPersonId: personId,
         relatedRequestId: reqId,

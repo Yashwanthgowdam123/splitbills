@@ -37,7 +37,7 @@ interface LoginViewProps {
   onUserLoginSuccess: (session: PortalSession) => void;
 }
 
-type AdminStep = 'email' | 'email_otp_enroll' | 'mfa_verify';
+type AdminStep = 'email' | 'email_otp_verify' | 'mfa_verify';
 
 export const LoginView: React.FC<LoginViewProps> = ({
   initialMode = 'admin',
@@ -60,6 +60,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [maskedEmail, setMaskedEmail] = useState('');
   const [emailOtpRequired, setEmailOtpRequired] = useState(false);
   const [emailOtpVerified, setEmailOtpVerified] = useState(false);
+  const [totpSetupRequired, setTotpSetupRequired] = useState(false);
   const [mfaStandby, setMfaStandby] = useState(false);
 
   const [emailOtp, setEmailOtp] = useState('');
@@ -128,6 +129,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const resetAdminFlow = () => {
     setAdminStep('email');
     setChallengeId('');
+    setEmailOtpRequired(false);
+    setEmailOtpVerified(false);
+    setTotpSetupRequired(false);
+    setMfaStandby(false);
     setEmailOtp('');
     setMfaCode('');
     setOtpauthUri('');
@@ -181,6 +186,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setMaskedEmail(res.maskedEmail || adminEmail);
     setEmailOtpRequired(Boolean(res.emailOtpRequired));
     setEmailOtpVerified(Boolean(res.emailOtpVerified));
+    setTotpSetupRequired(Boolean(res.totpSetupRequired));
     setMfaStandby(Boolean(res.mfaStandby));
     setOtpauthUri(res.otpauthUri || '');
     setManualSecret(res.manualSecret || '');
@@ -188,14 +194,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setEmailOtp('');
     setMfaCode('');
 
-    if (res.emailOtpRequired && !res.emailOtpVerified && res.totpSetupRequired) {
-      setAdminStep('email_otp_enroll');
+    if (res.emailOtpRequired && !res.emailOtpVerified) {
+      setAdminStep('email_otp_verify');
     } else {
       setAdminStep('mfa_verify');
     }
   };
 
-  const handleVerifyEmailForEnrollment = async (e: React.FormEvent) => {
+  const handleVerifyEmailOtpStep = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailOtp.trim()) {
       setAdminError('Enter the 6-digit Email OTP sent to your inbox.');
@@ -203,6 +209,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
     setAdminLoading(true);
     setAdminError('');
+    setAdminInfo('');
     try {
       const res = await verifyAdminEmailOtpStep(challengeId, emailOtp.trim());
       if (res.error) {
@@ -210,9 +217,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
         return;
       }
       setEmailOtpVerified(true);
+      setEmailOtp('');
+      setTotpSetupRequired(Boolean(res.totpSetupRequired));
       setOtpauthUri(res.otpauthUri || '');
       setManualSecret(res.manualSecret || '');
       setRecoveryCodes(res.recoveryCodes || []);
+      setAdminInfo(
+        res.otpauthUri
+          ? 'Email OTP verified. Scan the QR code below and enter your 6-digit Authenticator MFA code.'
+          : 'Email OTP verified. Enter your 6-digit Authenticator MFA code to complete sign-in.'
+      );
       setAdminStep('mfa_verify');
     } finally {
       setAdminLoading(false);
@@ -221,8 +235,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const handleCompleteAdminMfa = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (emailOtpRequired && !emailOtpVerified && !emailOtp.trim()) {
-      setAdminError('Please enter your 6-digit Email OTP.');
+    if (emailOtpRequired && !emailOtpVerified) {
+      setAdminError('Please verify your 6-digit Email OTP first.');
+      setAdminStep('email_otp_verify');
       return;
     }
     if (!mfaCode.trim()) {
@@ -235,7 +250,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       const res = await verifyAdminLoginMfa({
         challengeId,
-        emailOtp: emailOtpRequired && !emailOtpVerified ? emailOtp.trim() : undefined,
         mfaCode: mfaCode.trim(),
       });
       if (res.error || !res.token) {
@@ -375,22 +389,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   ? 'Claim Admin Account'
                   : adminStep === 'email'
                   ? 'Admin Email & MFA Sign In'
-                  : adminStep === 'email_otp_enroll'
+                  : adminStep === 'email_otp_verify'
                   ? 'Verify Admin Email OTP'
                   : otpauthUri
                   ? 'Enroll Authenticator MFA'
-                  : 'Verify Email OTP & MFA'}
+                  : 'Verify Authenticator MFA'}
               </h1>
               <p className="text-[13px] text-slate-500 mt-1 leading-relaxed">
                 {adminStep === 'email'
-                  ? 'Passwordless Admin access using your Admin Email ID, Email OTP, and Authenticator MFA.'
-                  : adminStep === 'email_otp_enroll'
-                  ? `Enter the 6-digit Email OTP sent to ${maskedEmail} before setting up your Authenticator app.`
+                  ? 'Passwordless Admin access: verify your Email OTP first, then enter your Authenticator MFA code.'
+                  : adminStep === 'email_otp_verify'
+                  ? totpSetupRequired
+                    ? `Step 1 of 2: Enter the 6-digit Email OTP sent to ${maskedEmail} before setting up your Authenticator app.`
+                    : `Step 1 of 2: Enter the 6-digit Email OTP sent to ${maskedEmail} to continue to Authenticator MFA.`
                   : otpauthUri
-                  ? 'Scan the QR code in Google/Microsoft Authenticator (or save a recovery code) and enter the 6-digit MFA code.'
-                  : emailOtpRequired && !emailOtpVerified
-                  ? `Enter the Email OTP sent to ${maskedEmail} and your 6-digit Authenticator MFA code.`
-                  : `Enter the 6-digit code from your Authenticator app for ${maskedEmail}.`}
+                  ? `${emailOtpRequired ? 'Step 2 of 2: ' : ''}Scan the QR code in Google/Microsoft Authenticator (or save a recovery code) and enter the 6-digit MFA code.`
+                  : `${emailOtpRequired ? 'Step 2 of 2: ' : ''}Enter the 6-digit code from your Authenticator app for ${maskedEmail}.`}
               </p>
             </div>
 
@@ -447,8 +461,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </form>
             )}
 
-            {adminStep === 'email_otp_enroll' && (
-              <form onSubmit={handleVerifyEmailForEnrollment} className="space-y-4">
+            {adminStep === 'email_otp_verify' && (
+              <form onSubmit={handleVerifyEmailOtpStep} className="space-y-4">
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
                     <KeyRound className="w-3.5 h-3.5 text-slate-400" />
@@ -492,7 +506,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   disabled={adminLoading}
                   className="w-full py-2.5 text-[14px] font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors"
                 >
-                  {adminLoading ? 'Verifying...' : 'Verify Email & Show MFA QR'}
+                  {adminLoading
+                    ? 'Verifying Email OTP...'
+                    : totpSetupRequired
+                    ? 'Verify Email & Show MFA QR'
+                    : 'Verify Email OTP & Continue'}
                 </button>
               </form>
             )}
@@ -574,35 +592,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </div>
                 )}
 
-                {emailOtpRequired && !emailOtpVerified && (
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-[13px] font-medium text-slate-700 flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-slate-400" />
-                        <span>6-Digit Email OTP</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleResendAdminOtp}
-                        disabled={adminResending}
-                        className="text-[12px] font-medium text-slate-700 hover:underline"
-                      >
-                        {adminResending ? 'Sending...' : 'Resend'}
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={emailOtp}
-                      onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, ''))}
-                      placeholder="Email OTP (6 digits)"
-                      required
-                      className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold text-center border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
-                    />
-                  </div>
-                )}
-
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
                     <KeyRound className="w-3.5 h-3.5 text-slate-400" />
@@ -614,7 +603,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     onChange={(e) => setMfaCode(e.target.value)}
                     placeholder="e.g. 123456 or ABCD-1234"
                     required
-                    autoFocus={!emailOtpRequired || emailOtpVerified}
+                    autoFocus
                     className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold text-center border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
                   />
                 </div>
