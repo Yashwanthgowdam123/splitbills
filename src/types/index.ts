@@ -19,6 +19,9 @@ export interface Person {
   name: string;
   email?: string;
   phone?: string;
+  whatsapp_number?: string;
+  whatsapp_consent?: boolean;
+  last_whatsapp_at?: string; // ISO timestamp of last incoming message (opens 24h free customer service window)
   notes?: string;
   created_at: string;
   updated_at?: string;
@@ -95,13 +98,26 @@ export interface NotificationLog {
     | 'payment_approved'
     | 'payment_rejected'
     | 'direct_paid'
-    | 'admin_mfa_otp';
+    | 'admin_mfa_otp'
+    | 'whatsapp_statement'
+    | 'whatsapp_payment_alert'
+    | 'whatsapp_payment_status';
+  channel?: 'email' | 'whatsapp';
   recipient_email: string;
+  recipient_phone?: string;
   recipient_name?: string;
   subject: string;
   message: string;
-  delivery_status: 'sent' | 'simulated' | 'failed';
+  delivery_status:
+    | 'sent'
+    | 'simulated'
+    | 'failed'
+    | 'delivered'
+    | 'read'
+    | 'skipped_outside_window'
+    | 'fallback_email';
   provider_id?: string;
+  whatsapp_message_id?: string;
   error_message?: string;
   related_person_id?: string | null;
   related_request_id?: string | null;
@@ -109,10 +125,36 @@ export interface NotificationLog {
   created_at: string;
 }
 
+export interface WhatsAppSettings {
+  enabled: boolean;
+  free_only_mode: boolean;
+  email_fallback: boolean;
+  business_phone_number: string;
+  monthly_free_limit: number;
+  safety_threshold: number;
+}
+
+export interface WhatsAppMetrics {
+  sentToday: number;
+  sentThisMonth: number;
+  monthlyLimit: number;
+  remainingQuota: number;
+  pendingCount: number;
+  deliveredCount: number;
+  failedCount: number;
+  skippedCount: number;
+  activeWindowsCount: number;
+  expiredWindowsCount: number;
+  emailFallbackCount: number;
+  estimatedCost: number;
+  warningThresholdReached: boolean;
+}
+
 export interface AppSettings {
   upi_id: string;
   upi_name: string;
   admin_email: string;
+  whatsapp?: WhatsAppSettings;
 }
 
 export interface PortalSession {

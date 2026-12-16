@@ -757,6 +757,7 @@ export default function App() {
                   notificationLogs={notificationLogs}
                   people={people}
                   cards={cards}
+                  appSettings={appSettings}
                   onApproveRequest={handleApproveRequest}
                   onRejectRequest={handleRejectRequest}
                   onDirectMarkPaid={handleDirectMarkPaid}

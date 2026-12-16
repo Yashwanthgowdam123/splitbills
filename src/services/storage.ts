@@ -57,6 +57,14 @@ export function getDefaultAppSettings(): AppSettings {
     upi_id: '',
     upi_name: 'SplitBills Admin',
     admin_email: '',
+    whatsapp: {
+      enabled: true,
+      free_only_mode: true,
+      email_fallback: true,
+      business_phone_number: '',
+      monthly_free_limit: 1000,
+      safety_threshold: 50,
+    },
   };
 }
 
@@ -308,3 +316,28 @@ export async function importData(jsonData: string, adminToken: string): Promise<
     body: JSON.stringify(parsed.data),
   });
 }
+
+/* ========================================================
+   WHATSAPP CLOUD API (STATUS & TEST DISPATCH)
+======================================================== */
+export async function fetchWhatsAppStatus(adminToken: string): Promise<{
+  isConfigured: boolean;
+  phoneNumberId: string;
+  apiVersion: string;
+  hasAppSecret: boolean;
+  settings: any;
+  metrics: any;
+}> {
+  return apiJson('/api/admin/whatsapp/status', adminToken, { method: 'GET' });
+}
+
+export async function sendWhatsAppTestMessage(
+  adminToken: string,
+  params: { to_phone: string; message?: string }
+): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  return apiJson('/api/admin/whatsapp/test', adminToken, {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+

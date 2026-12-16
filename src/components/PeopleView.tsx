@@ -13,6 +13,7 @@ import {
   Send,
   Copy,
   CheckCircle2,
+  MessageSquare,
 } from 'lucide-react';
 import { Person, Transaction } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
@@ -49,6 +50,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [whatsappConsent, setWhatsappConsent] = useState(true);
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -68,6 +71,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     setName('');
     setEmail('');
     setPhone('');
+    setWhatsappNumber('');
+    setWhatsappConsent(true);
     setNotes('');
     setErrorMsg('');
     setIsModalOpen(true);
@@ -78,6 +83,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     setName(p.name);
     setEmail(p.email || '');
     setPhone(p.phone || '');
+    setWhatsappNumber(p.whatsapp_number || '');
+    setWhatsappConsent(p.whatsapp_consent !== false);
     setNotes(p.notes || '');
     setErrorMsg('');
     setIsModalOpen(true);
@@ -108,6 +115,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
         name: name.trim(),
         email: email.trim().toLowerCase() || undefined,
         phone: phone.trim() || undefined,
+        whatsapp_number: whatsappNumber.trim() || undefined,
+        whatsapp_consent: whatsappConsent,
         notes: notes.trim() || undefined,
       });
       closeModal();
@@ -236,6 +245,25 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                           <div className="flex items-center gap-1.5 text-[12px] text-slate-500 mt-0.5">
                             <Phone className="w-3 h-3 text-slate-400 shrink-0" />
                             <span>{person.phone}</span>
+                          </div>
+                        )}
+                        {(person.whatsapp_number || person.last_whatsapp_at) && (
+                          <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 mt-1 flex-wrap">
+                            <MessageSquare className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span>
+                              {person.whatsapp_number ? `+${person.whatsapp_number.replace(/^\+/, '')}` : 'WhatsApp'}
+                            </span>
+                            {person.last_whatsapp_at &&
+                              Date.now() - new Date(person.last_whatsapp_at).getTime() < 24 * 60 * 60 * 1000 && (
+                                <span className="px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-[10px] font-semibold">
+                                  24h Window Active
+                                </span>
+                              )}
+                            {person.whatsapp_consent === false && (
+                              <span className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 text-slate-500 rounded text-[10px] font-medium">
+                                Opted Out
+                              </span>
+                            )}
                           </div>
                         )}
                       </td>
@@ -473,6 +501,28 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   placeholder="e.g. +91 98765 43210"
                   className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
                 />
+              </div>
+
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                  WhatsApp Number (Optional — defaults to Mobile Number if blank)
+                </label>
+                <input
+                  type="text"
+                  value={whatsappNumber}
+                  onChange={(e) => setWhatsappNumber(e.target.value)}
+                  placeholder="e.g. +91 98765 43210"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                />
+                <label className="mt-2 flex items-center gap-2 text-[12px] text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={whatsappConsent}
+                    onChange={(e) => setWhatsappConsent(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                  />
+                  <span>Allow free 24h-window WhatsApp payment notifications</span>
+                </label>
               </div>
 
               <div>

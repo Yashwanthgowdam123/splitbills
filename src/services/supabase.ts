@@ -94,17 +94,23 @@ CREATE TABLE IF NOT EXISTS public.cards (
     updated_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 2. People Table (with email for token login & alerts)
+-- 2. People Table (with email & WhatsApp columns)
 CREATE TABLE IF NOT EXISTS public.people (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL UNIQUE,
     email TEXT,
     phone TEXT,
+    whatsapp_number TEXT,
+    whatsapp_consent BOOLEAN DEFAULT true,
+    last_whatsapp_at TIMESTAMPTZ,
     notes TEXT,
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now()
 );
 ALTER TABLE public.people ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE public.people ADD COLUMN IF NOT EXISTS whatsapp_number TEXT;
+ALTER TABLE public.people ADD COLUMN IF NOT EXISTS whatsapp_consent BOOLEAN DEFAULT true;
+ALTER TABLE public.people ADD COLUMN IF NOT EXISTS last_whatsapp_at TIMESTAMPTZ;
 
 -- 3. Uploaded Bills Table (with statement_month)
 CREATE TABLE IF NOT EXISTS public.uploaded_bills (
@@ -199,24 +205,38 @@ CREATE TABLE IF NOT EXISTS public.login_logs (
     created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 9. Notifications Log Table
+-- 9. Notifications Log Table (with WhatsApp & Email support)
 CREATE TABLE IF NOT EXISTS public.notifications_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     type TEXT NOT NULL,
+    channel TEXT DEFAULT 'email',
     recipient_email TEXT NOT NULL,
+    recipient_phone TEXT,
     recipient_name TEXT,
     subject TEXT NOT NULL,
     message TEXT NOT NULL,
     delivery_status TEXT NOT NULL,
     provider_id TEXT,
+    whatsapp_message_id TEXT,
     error_message TEXT,
     related_person_id UUID,
     related_request_id UUID,
     is_read BOOLEAN DEFAULT false,
     created_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.notifications_log ADD COLUMN IF NOT EXISTS channel TEXT DEFAULT 'email';
+ALTER TABLE public.notifications_log ADD COLUMN IF NOT EXISTS recipient_phone TEXT;
+ALTER TABLE public.notifications_log ADD COLUMN IF NOT EXISTS whatsapp_message_id TEXT;
 
--- 10. App Settings Table
+-- 10. WhatsApp Webhook Events Deduplication Table
+CREATE TABLE IF NOT EXISTS public.whatsapp_events (
+    event_id TEXT PRIMARY KEY,
+    event_type TEXT,
+    from_phone TEXT,
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 11. App Settings Table
 CREATE TABLE IF NOT EXISTS public.app_settings (
     key TEXT PRIMARY KEY,
     value JSONB NOT NULL,
@@ -233,6 +253,7 @@ ALTER TABLE public.payment_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_access_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.login_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.whatsapp_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 
 -- Policies (re-runnable)
@@ -264,6 +285,9 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to notifications_log') THEN
     CREATE POLICY "Allow public full access to notifications_log" ON public.notifications_log FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to whatsapp_events') THEN
+    CREATE POLICY "Allow public full access to whatsapp_events" ON public.whatsapp_events FOR ALL USING (true) WITH CHECK (true);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to app_settings') THEN
     CREATE POLICY "Allow public full access to app_settings" ON public.app_settings FOR ALL USING (true) WITH CHECK (true);

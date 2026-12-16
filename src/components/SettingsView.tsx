@@ -15,11 +15,15 @@ import {
   QrCode,
   Mail,
   AlertTriangle,
+  MessageSquare,
+  Send,
+  Smartphone,
+  ExternalLink,
 } from 'lucide-react';
 import { getSavedSupabaseConfig, SUPABASE_SQL_SCHEMA } from '../services/supabase';
-import { exportAllData, importData } from '../services/storage';
+import { exportAllData, importData, fetchWhatsAppStatus, sendWhatsAppTestMessage } from '../services/storage';
 import { rotateAdminMfaKey } from '../services/adminLock';
-import { AppSettings } from '../types';
+import { AppSettings, WhatsAppSettings } from '../types';
 
 interface SettingsViewProps {
   onRefreshAllData: () => Promise<void>;
@@ -61,6 +65,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [adminEmail, setAdminEmail] = useState(appSettings.admin_email || '');
   const [savingSettings, setSavingSettings] = useState(false);
 
+  // WhatsApp Configuration State
+  const [waEnabled, setWaEnabled] = useState(appSettings.whatsapp?.enabled ?? true);
+  const [waFreeOnly, setWaFreeOnly] = useState(appSettings.whatsapp?.free_only_mode ?? true);
+  const [waEmailFallback, setWaEmailFallback] = useState(appSettings.whatsapp?.email_fallback ?? true);
+  const [waBusinessPhone, setWaBusinessPhone] = useState(appSettings.whatsapp?.business_phone_number || '');
+  const [waMonthlyLimit, setWaMonthlyLimit] = useState(appSettings.whatsapp?.monthly_free_limit ?? 1000);
+  const [waSafetyThreshold, setWaSafetyThreshold] = useState(appSettings.whatsapp?.safety_threshold ?? 50);
+
+  // WhatsApp Live Status & Test State
+  const [waStatus, setWaStatus] = useState<{
+    isConfigured: boolean;
+    phoneNumberId: string;
+    apiVersion: string;
+    hasAppSecret: boolean;
+    metrics?: any;
+  } | null>(null);
+  const [testPhone, setTestPhone] = useState('');
+  const [testCustomMsg, setTestCustomMsg] = useState('');
+  const [isSendingTest, setIsSendingTest] = useState(false);
+  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
+
   // Supabase connection diagnostics & live override state
   const [recheckingDb, setRecheckingDb] = useState(false);
   const [showOverrideForm, setShowOverrideForm] = useState(false);
@@ -80,10 +105,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setUpiId(appSettings.upi_id || '');
     setUpiName(appSettings.upi_name || 'SplitBills Admin');
     setAdminEmail(appSettings.admin_email || '');
+    if (appSettings.whatsapp) {
+      setWaEnabled(appSettings.whatsapp.enabled ?? true);
+      setWaFreeOnly(appSettings.whatsapp.free_only_mode ?? true);
+      setWaEmailFallback(appSettings.whatsapp.email_fallback ?? true);
+      setWaBusinessPhone(appSettings.whatsapp.business_phone_number || '');
+      setWaMonthlyLimit(appSettings.whatsapp.monthly_free_limit ?? 1000);
+      setWaSafetyThreshold(appSettings.whatsapp.safety_threshold ?? 50);
+    }
   }, [appSettings]);
 
-  const handleSavePaymentAndEmailSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    let isMounted = true;
+    const loadWa = async () => {
+      try {
+        const res = await fetchWhatsAppStatus(adminToken);
+        if (isMounted) setWaStatus(res);
+      } catch {}
+    };
+    if (adminToken) {
+      loadWa();
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [adminToken]);
+
+  const handleSaveAllSettings = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     try {
       setSavingSettings(true);
       setActionErrorMsg(null);
@@ -91,13 +140,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         upi_id: upiId.trim(),
         upi_name: upiName.trim() || 'SplitBills Admin',
         admin_email: adminEmail.trim().toLowerCase(),
+        whatsapp: {
+          enabled: waEnabled,
+          free_only_mode: waFreeOnly,
+          email_fallback: waEmailFallback,
+          business_phone_number: waBusinessPhone.trim(),
+          monthly_free_limit: Number(waMonthlyLimit) || 1000,
+          safety_threshold: Number(waSafetyThreshold) || 50,
+        },
       });
-      setActionSuccessMsg('Website UPI ID, Payee Name & Admin Email saved directly to database.');
+      setActionSuccessMsg('UPI QR, Admin Email & WhatsApp settings saved directly to database.');
       setTimeout(() => setActionSuccessMsg(null), 3500);
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Failed to save settings.');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleSendTestWhatsApp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testPhone.trim()) {
+      setActionErrorMsg('Please enter a recipient mobile number for the WhatsApp test message.');
+      return;
+    }
+    setIsSendingTest(true);
+    setActionErrorMsg(null);
+    try {
+      const res = await sendWhatsAppTestMessage(adminToken, {
+        to_phone: testPhone.trim(),
+        message: testCustomMsg.trim() || undefined,
+      });
+      if (res.success) {
+        setActionSuccessMsg(`WhatsApp test message delivered successfully! (ID: ${res.messageId || 'OK'})`);
+        setTimeout(() => setActionSuccessMsg(null), 5000);
+        try {
+          const updated = await fetchWhatsAppStatus(adminToken);
+          setWaStatus(updated);
+          await onRefreshAllData();
+        } catch {}
+      } else {
+        setActionErrorMsg(`WhatsApp test delivery failed: ${res.error}`);
+      }
+    } catch (err: any) {
+      setActionErrorMsg(err?.message || 'Failed to send WhatsApp test message.');
+    } finally {
+      setIsSendingTest(false);
     }
   };
 
@@ -232,7 +320,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* SECTION 1: Website UPI QR & Resend Admin Email Settings */}
       <form
-        onSubmit={handleSavePaymentAndEmailSettings}
+        onSubmit={handleSaveAllSettings}
         className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
@@ -317,6 +405,260 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
       </form>
+
+      {/* SECTION 2: Official Meta WhatsApp Cloud API Integration (Free-Only Mode) */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white shrink-0 shadow-xs">
+              <MessageSquare className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-[16px] font-semibold text-slate-900">
+                  Meta WhatsApp Cloud API (Free-Only Mode)
+                </h3>
+                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  ₹0.00 Cost Protection
+                </span>
+              </div>
+              <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+                Deliver payment breakdowns, statement access, and UPI details via official WhatsApp Cloud API within Meta&apos;s free 24-hour service window.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium ${
+                waStatus?.isConfigured
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>
+                {waStatus?.isConfigured
+                  ? `Meta Cloud API Connected (${waStatus.apiVersion})`
+                  : 'API Standby (Add WHATSAPP_ACCESS_TOKEN in env)'}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        {/* WhatsApp Channel Toggles */}
+        <div className="space-y-4">
+          <div className="flex items-start justify-between gap-4 p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl">
+            <div className="space-y-0.5">
+              <div className="text-[13px] font-semibold text-slate-900">Enable WhatsApp Messaging Channel</div>
+              <p className="text-[12px] text-slate-500">
+                Send statement summaries and payment details via WhatsApp alongside email alerts.
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+              <input
+                type="checkbox"
+                checked={waEnabled}
+                onChange={(e) => setWaEnabled(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+            </label>
+          </div>
+
+          <div className="flex items-start justify-between gap-4 p-3.5 bg-emerald-50/50 border border-emerald-200/80 rounded-xl">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[13px] font-semibold text-emerald-950">
+                  Strict Free-Only Mode (Zero Extra Cost)
+                </span>
+                <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded">
+                  Enforced
+                </span>
+              </div>
+              <p className="text-[12px] text-emerald-800/80 leading-relaxed">
+                Only sends messages within the eligible 24-hour customer service window initiated by customer contact. Never sends chargeable template messages.
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+              <input
+                type="checkbox"
+                checked={waFreeOnly}
+                onChange={(e) => setWaFreeOnly(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+            </label>
+          </div>
+
+          <div className="flex items-start justify-between gap-4 p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl">
+            <div className="space-y-0.5">
+              <div className="text-[13px] font-semibold text-slate-900">Resend Email Fallback</div>
+              <p className="text-[12px] text-slate-500">
+                If the 24-hour customer service window is closed or free quota limit is reached, automatically deliver notifications via existing Resend email.
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+              <input
+                type="checkbox"
+                checked={waEmailFallback}
+                onChange={(e) => setWaEmailFallback(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+            </label>
+          </div>
+        </div>
+
+        {/* WhatsApp Phone & Quota Inputs */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+          <div>
+            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+              Business WhatsApp Number
+            </label>
+            <input
+              type="text"
+              value={waBusinessPhone}
+              onChange={(e) => setWaBusinessPhone(e.target.value)}
+              placeholder="e.g. +91 98765 43210"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Used for click-to-chat links (wa.me) in user portals and emails.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+              Monthly Free Allowance
+            </label>
+            <input
+              type="number"
+              min={10}
+              max={10000}
+              value={waMonthlyLimit}
+              onChange={(e) => setWaMonthlyLimit(Number(e.target.value))}
+              placeholder="1000"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Eligible monthly free message allowance (default 1,000).
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+              Safety Threshold Buffer
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={500}
+              value={waSafetyThreshold}
+              onChange={(e) => setWaSafetyThreshold(Number(e.target.value))}
+              placeholder="50"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Stops sending before quota exhaustion to avoid accidental charges.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end pt-2">
+          <button
+            type="button"
+            onClick={() => handleSaveAllSettings()}
+            disabled={savingSettings}
+            className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+          >
+            {savingSettings ? 'Saving...' : 'Save WhatsApp Settings'}
+          </button>
+        </div>
+
+        {/* Test Message Box */}
+        <div className="pt-4 border-t border-slate-100">
+          <h4 className="text-[14px] font-semibold text-slate-900 mb-1">
+            Send WhatsApp Test Notification
+          </h4>
+          <p className="text-[12px] text-slate-500 mb-3">
+            Verify your Meta WhatsApp Cloud API credentials by sending a live test notification to any WhatsApp number.
+          </p>
+
+          <form onSubmit={handleSendTestWhatsApp} className="flex flex-col sm:flex-row items-center gap-3">
+            <input
+              type="text"
+              value={testPhone}
+              onChange={(e) => setTestPhone(e.target.value)}
+              placeholder="Recipient WhatsApp number (e.g. +91 98765 43210)"
+              className="flex-1 w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+            />
+            <button
+              type="submit"
+              disabled={isSendingTest || !testPhone.trim()}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg transition-colors shadow-xs shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{isSendingTest ? 'Sending...' : 'Send Test WhatsApp'}</span>
+            </button>
+          </form>
+        </div>
+
+        {/* Webhook Callback & Meta Verification Guide */}
+        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-[13px] font-semibold text-slate-900">
+              Meta Webhook Configuration Details
+            </div>
+            <a
+              href="https://developers.facebook.com/apps"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[12px] text-blue-600 hover:underline"
+            >
+              <span>Meta App Dashboard</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
+            <div>
+              <span className="text-slate-500 font-medium">Callback URL:</span>
+              <div className="mt-1 flex items-center gap-2">
+                <code className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded text-slate-800 font-mono text-[11px] truncate">
+                  {typeof window !== 'undefined'
+                    ? `${window.location.origin}/api/whatsapp/webhook`
+                    : '/api/whatsapp/webhook'}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = `${window.location.origin}/api/whatsapp/webhook`;
+                    navigator.clipboard.writeText(url);
+                    setCopiedWebhookUrl(true);
+                    setTimeout(() => setCopiedWebhookUrl(false), 2000);
+                  }}
+                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded hover:bg-slate-100 text-slate-700"
+                >
+                  {copiedWebhookUrl ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <span className="text-slate-500 font-medium">Webhook Verify Token:</span>
+              <div className="mt-1 flex items-center gap-2 flex-wrap">
+                <code className="px-2.5 py-1.5 bg-white border border-slate-200 rounded text-slate-800 font-mono text-[11px]">
+                  WHATSAPP_VERIFY_TOKEN
+                </code>
+                <span className="text-[11px] text-slate-500">
+                  (Default if unset: <span className="font-mono">splitbills_verify_token</span> · Subscribe to &apos;messages&apos;)
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* SECTION 2: Admin Authenticator MFA Panel */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-4">

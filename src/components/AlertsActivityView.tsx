@@ -9,8 +9,11 @@ import {
   Check,
   X,
   RefreshCw,
+  MessageSquare,
+  Smartphone,
+  ShieldCheck,
 } from 'lucide-react';
-import { LoginLog, NotificationLog, PaymentRequest, Person, CreditCard } from '../types';
+import { LoginLog, NotificationLog, PaymentRequest, Person, CreditCard, AppSettings } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
 
 interface AlertsActivityViewProps {
@@ -19,6 +22,7 @@ interface AlertsActivityViewProps {
   notificationLogs: NotificationLog[];
   people: Person[];
   cards: CreditCard[];
+  appSettings?: AppSettings;
   onApproveRequest: (requestId: string) => Promise<void>;
   onRejectRequest: (requestId: string, reason: string) => Promise<void>;
   onDirectMarkPaid: (params: {
@@ -38,6 +42,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
   notificationLogs,
   people,
   cards,
+  appSettings,
   onApproveRequest,
   onRejectRequest,
   onDirectMarkPaid,
@@ -51,6 +56,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
   const [directPersonId, setDirectPersonId] = useState<string>(people[0]?.id || '');
   const [directCardId, setDirectCardId] = useState<string>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [channelFilter, setChannelFilter] = useState<'all' | 'email' | 'whatsapp'>('all');
 
   const pendingRequests = paymentRequests.filter((r) => r.status === 'pending_approval');
   const resolvedRequests = paymentRequests.filter((r) => r.status !== 'pending_approval');
@@ -403,67 +409,234 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
 
       {/* TAB 2: NOTIFICATIONS HISTORY */}
       {subTab === 'notifications' && (
-        <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-          <div className="p-5 border-b border-slate-200/80 flex items-center justify-between">
-            <div>
-              <h3 className="text-[16px] font-semibold text-slate-900">
-                Email & Alert Notifications History
-              </h3>
-              <p className="text-[12px] text-slate-500 mt-0.5">
-                Every Resend email invite, OTP code, payment-marked alert, approval, and rejection recorded here.
-              </p>
+        <div className="space-y-5">
+          {/* WhatsApp & Email Quota Metrics Dashboard */}
+          <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center text-white shrink-0">
+                  <MessageSquare className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-[15px] font-semibold text-slate-900">
+                    Meta WhatsApp Cloud API Delivery &amp; Free Quota
+                  </h4>
+                  <p className="text-[12px] text-slate-500">
+                    Strict Free-Only Mode protects against messaging charges using 24-hour customer service windows.
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Zero Cost Protected (₹0.00)</span>
+              </span>
             </div>
-            {unreadNotifs > 0 && (
-              <button
-                onClick={onMarkNotificationsRead}
-                className="px-3 py-1.5 text-[12px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
-              >
-                Mark All Read
-              </button>
-            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="p-3 bg-slate-50/70 border border-slate-200/60 rounded-lg">
+                <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Sent Today</div>
+                <div className="text-[18px] font-bold text-slate-900 mt-1 tabular-nums">
+                  {notificationLogs.filter((n) => n.channel === 'whatsapp' && n.created_at.startsWith(new Date().toISOString().slice(0, 10)) && n.delivery_status !== 'skipped_outside_window').length}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">WhatsApp Messages</div>
+              </div>
+
+              <div className="p-3 bg-slate-50/70 border border-slate-200/60 rounded-lg">
+                <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Sent This Month</div>
+                <div className="text-[18px] font-bold text-slate-900 mt-1 tabular-nums">
+                  {notificationLogs.filter((n) => n.channel === 'whatsapp' && n.created_at.startsWith(new Date().toISOString().slice(0, 7)) && n.delivery_status !== 'skipped_outside_window').length}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">Of {appSettings?.whatsapp?.monthly_free_limit ?? 1000} Free</div>
+              </div>
+
+              <div className="p-3 bg-emerald-50/60 border border-emerald-200/60 rounded-lg">
+                <div className="text-[11px] font-medium text-emerald-800 uppercase tracking-wider">Free Quota Left</div>
+                <div className="text-[18px] font-bold text-emerald-700 mt-1 tabular-nums">
+                  {Math.max(
+                    0,
+                    (appSettings?.whatsapp?.monthly_free_limit ?? 1000) -
+                      (appSettings?.whatsapp?.safety_threshold ?? 50) -
+                      notificationLogs.filter((n) => n.channel === 'whatsapp' && n.created_at.startsWith(new Date().toISOString().slice(0, 7)) && n.delivery_status !== 'skipped_outside_window').length
+                  )}
+                </div>
+                <div className="text-[10px] text-emerald-600 mt-0.5">Safety Buffer: {appSettings?.whatsapp?.safety_threshold ?? 50}</div>
+              </div>
+
+              <div className="p-3 bg-slate-50/70 border border-slate-200/60 rounded-lg">
+                <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">24h Windows</div>
+                <div className="text-[18px] font-bold text-slate-900 mt-1 tabular-nums">
+                  {people.filter((p) => {
+                    if (!p.last_whatsapp_at) return false;
+                    const elapsed = Date.now() - new Date(p.last_whatsapp_at).getTime();
+                    return elapsed >= 0 && elapsed < 24 * 60 * 60 * 1000;
+                  }).length}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">Active Customer Windows</div>
+              </div>
+
+              <div className="p-3 bg-slate-50/70 border border-slate-200/60 rounded-lg col-span-2 sm:col-span-1">
+                <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Skipped / Fallback</div>
+                <div className="text-[18px] font-bold text-slate-900 mt-1 tabular-nums">
+                  {notificationLogs.filter((n) => n.channel === 'whatsapp' && (n.delivery_status === 'skipped_outside_window' || n.delivery_status === 'fallback_email')).length}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">Email Fallback Active</div>
+              </div>
+            </div>
           </div>
 
-          {notificationLogs.length === 0 ? (
-            <div className="p-10 text-center text-[13px] text-slate-500">
-              No email notifications logged yet. Send a member invite or record a payment to see history here.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {notificationLogs.map((log) => (
-                <div key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[14px] font-semibold text-slate-900">{log.subject}</span>
-                      <span
-                        className={`text-[11px] font-medium px-2 py-0.5 rounded ${
-                          log.delivery_status === 'sent'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : log.delivery_status === 'simulated'
-                            ? 'bg-amber-50 text-amber-800'
-                            : 'bg-rose-50 text-rose-700'
-                        }`}
-                      >
-                        {log.delivery_status === 'sent'
-                          ? 'Delivered via Resend'
-                          : log.delivery_status === 'simulated'
-                          ? 'Preview Mode'
-                          : 'Failed'}
-                      </span>
-                    </div>
-                    <div className="text-[12px] text-slate-600">
-                      To: <strong>{log.recipient_email}</strong> · {log.message}
-                    </div>
-                    {log.error_message && (
-                      <div className="text-[11px] text-rose-600">{log.error_message}</div>
-                    )}
-                  </div>
-                  <div className="text-[12px] text-slate-400 whitespace-nowrap shrink-0">
-                    {formatTimestamp(log.created_at)}
-                  </div>
+          {/* Notifications Log List with Channel Filters */}
+          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
+            <div className="p-5 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-[16px] font-semibold text-slate-900">
+                  Notification Delivery History
+                </h3>
+                <p className="text-[12px] text-slate-500 mt-0.5">
+                  Multi-channel log across Resend Email and official Meta WhatsApp Cloud API.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-[12px]">
+                  <button
+                    onClick={() => setChannelFilter('all')}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      channelFilter === 'all'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    All ({notificationLogs.length})
+                  </button>
+                  <button
+                    onClick={() => setChannelFilter('email')}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      channelFilter === 'email'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Email ({notificationLogs.filter((n) => n.channel !== 'whatsapp').length})
+                  </button>
+                  <button
+                    onClick={() => setChannelFilter('whatsapp')}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      channelFilter === 'whatsapp'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    WhatsApp ({notificationLogs.filter((n) => n.channel === 'whatsapp').length})
+                  </button>
                 </div>
-              ))}
+
+                {unreadNotifs > 0 && (
+                  <button
+                    onClick={onMarkNotificationsRead}
+                    className="px-3 py-1.5 text-[12px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                  >
+                    Mark All Read
+                  </button>
+                )}
+              </div>
             </div>
-          )}
+
+            {(() => {
+              const displayed = notificationLogs.filter((n) => {
+                if (channelFilter === 'whatsapp') return n.channel === 'whatsapp';
+                if (channelFilter === 'email') return n.channel !== 'whatsapp';
+                return true;
+              });
+
+              if (displayed.length === 0) {
+                return (
+                  <div className="p-10 text-center text-[13px] text-slate-500">
+                    No notifications match this channel filter.
+                  </div>
+                );
+              }
+
+              return (
+                <div className="divide-y divide-slate-100">
+                  {displayed.map((log) => {
+                    const isWa = log.channel === 'whatsapp';
+                    return (
+                      <div
+                        key={log.id}
+                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/50 transition-colors"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded ${
+                                isWa
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-blue-50 text-blue-700 border border-blue-200'
+                              }`}
+                            >
+                              {isWa ? <MessageSquare className="w-3 h-3" /> : <Mail className="w-3 h-3" />}
+                              <span>{isWa ? 'WhatsApp' : 'Email'}</span>
+                            </span>
+
+                            <span className="text-[14px] font-semibold text-slate-900">{log.subject}</span>
+
+                            <span
+                              className={`text-[11px] font-medium px-2 py-0.5 rounded ${
+                                log.delivery_status === 'sent' || log.delivery_status === 'delivered' || log.delivery_status === 'read'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : log.delivery_status === 'skipped_outside_window'
+                                  ? 'bg-purple-50 text-purple-700'
+                                  : log.delivery_status === 'fallback_email'
+                                  ? 'bg-amber-50 text-amber-800'
+                                  : log.delivery_status === 'simulated'
+                                  ? 'bg-slate-100 text-slate-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {log.delivery_status === 'delivered'
+                                ? 'Delivered'
+                                : log.delivery_status === 'read'
+                                ? 'Read'
+                                : log.delivery_status === 'sent'
+                                ? isWa ? 'Sent via WhatsApp' : 'Delivered via Resend'
+                                : log.delivery_status === 'skipped_outside_window'
+                                ? 'Skipped (Outside 24h Window · Free Safeguard)'
+                                : log.delivery_status === 'fallback_email'
+                                ? 'Email Fallback'
+                                : log.delivery_status === 'simulated'
+                                ? 'Preview Mode'
+                                : 'Failed'}
+                            </span>
+                          </div>
+
+                          <div className="text-[12px] text-slate-600">
+                            {isWa ? (
+                              <span>
+                                Recipient: <strong>+{log.recipient_phone || log.recipient_email}</strong>
+                              </span>
+                            ) : (
+                              <span>
+                                To: <strong>{log.recipient_email}</strong>
+                              </span>
+                            )}
+                            {log.recipient_name && ` (${log.recipient_name})`} · {log.message}
+                          </div>
+
+                          {log.error_message && (
+                            <div className="text-[11px] text-rose-600">{log.error_message}</div>
+                          )}
+                        </div>
+
+                        <div className="text-[12px] text-slate-400 whitespace-nowrap shrink-0">
+                          {formatTimestamp(log.created_at)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
         </div>
       )}
 

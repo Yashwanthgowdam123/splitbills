@@ -15,6 +15,7 @@ import {
   AlertCircle,
   Send,
   X,
+  MessageSquare,
 } from 'lucide-react';
 import {
   CreditCard,
@@ -51,7 +52,20 @@ interface PortalMeResponse {
   upiConfig: {
     upi_id: string;
     upi_name: string;
+    business_whatsapp_number?: string;
+    whatsapp_enabled?: boolean;
   };
+}
+
+function buildWhatsAppClickToChatHref(rawPhone: string | undefined, prefillText: string): string {
+  if (!rawPhone) return '';
+  let digits = String(rawPhone).replace(/[^\d+]/g, '').trim();
+  if (digits.startsWith('+')) digits = digits.slice(1);
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0') && digits.length === 11) digits = '91' + digits.slice(1);
+  if (/^[6-9]\d{9}$/.test(digits)) digits = '91' + digits;
+  if (digits.length < 10) return '';
+  return `https://wa.me/${digits}?text=${encodeURIComponent(prefillText)}`;
 }
 
 export const UserPortalView: React.FC<UserPortalViewProps> = ({
@@ -258,6 +272,16 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
     };
   }, [activeQrPayment, portalData]);
 
+  const waClickToChatUrl = useMemo(() => {
+    if (!portalData?.upiConfig?.whatsapp_enabled || !portalData?.upiConfig?.business_whatsapp_number) {
+      return '';
+    }
+    return buildWhatsAppClickToChatHref(
+      portalData.upiConfig.business_whatsapp_number,
+      'GET PAYMENT DETAILS'
+    );
+  }, [portalData]);
+
   const handleDownloadSummaryPdf = async () => {
     if (!shareData || !portalData) return;
     setIsGeneratingPdf(true);
@@ -449,6 +473,17 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5">
+          {waClickToChatUrl && (
+            <a
+              href={waClickToChatUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span className="hidden sm:inline">WhatsApp Updates</span>
+            </a>
+          )}
           {shareData && (
             <button
               onClick={handleDownloadSummaryPdf}
@@ -608,6 +643,18 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                         as Paid
                       </span>
                     </button>
+
+                    {waClickToChatUrl && (
+                      <a
+                        href={waClickToChatUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[13px] font-medium transition-colors"
+                      >
+                        <MessageSquare className="w-4 h-4 text-emerald-600" />
+                        <span>Get Details on WhatsApp</span>
+                      </a>
+                    )}
                   </div>
                 </div>
 
@@ -618,6 +665,79 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                     upiConfig={portalData.upiConfig}
                   />
                 )}
+              </div>
+            )}
+
+            {/* Card-Wise Summary Table */}
+            {shareData.cardSummaries.length > 0 && (
+              <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
+                <div className="p-4 border-b border-slate-200/80 bg-slate-50/60 flex items-center justify-between">
+                  <h3 className="text-[13px] font-semibold text-slate-900 uppercase tracking-wider">
+                    Card-Wise Summary Table
+                  </h3>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold text-[13px]">
+                        <th className="py-3.5 px-4 w-16 text-center font-semibold">Sl No</th>
+                        <th className="py-3.5 px-4 font-semibold">Card Name</th>
+                        <th className="py-3.5 px-4 font-semibold">Bill Due Date</th>
+                        <th className="py-3.5 px-4 font-semibold">Pay Me On</th>
+                        <th className="py-3.5 px-4 font-semibold">Status</th>
+                        <th className="py-3.5 px-4 text-right font-semibold">Pending</th>
+                        <th className="py-3.5 px-4 text-right font-semibold">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
+                      {shareData.cardSummaries.map((summary) => {
+                        const isSettled =
+                          summary.pendingAmount <= 0 && summary.pendingApprovalAmount <= 0;
+                        return (
+                          <tr key={summary.cardId} className="hover:bg-slate-50/50 transition-colors">
+                            <td className="py-3.5 px-4 text-center text-slate-400">{summary.slNo}</td>
+                            <td className="py-3.5 px-4 font-medium text-slate-900">{summary.cardName}</td>
+                            <td className="py-3.5 px-4 text-slate-600">{summary.billDueDate}</td>
+                            <td className="py-3.5 px-4 font-medium text-slate-900">{summary.payMeOn}</td>
+                            <td className="py-3.5 px-4">
+                              {isSettled ? (
+                                <span className="text-[12px] font-medium text-emerald-700">Paid</span>
+                              ) : summary.pendingApprovalAmount > 0 && summary.pendingAmount <= 0 ? (
+                                <span className="text-[12px] font-medium text-amber-700">
+                                  Awaiting Approval
+                                </span>
+                              ) : (
+                                <span className="text-[12px] font-medium text-rose-700">Pending</span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-medium text-amber-700 tabular-nums">
+                              {formatCurrency(summary.pendingAmount)}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-medium text-slate-900 tabular-nums">
+                              {formatCurrency(summary.amount)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-200 bg-slate-50/60 font-semibold text-slate-900">
+                        <td className="py-3.5 px-4"></td>
+                        <td className="py-3.5 px-4 uppercase tracking-wider text-[13px]">Total</td>
+                        <td className="py-3.5 px-4"></td>
+                        <td className="py-3.5 px-4"></td>
+                        <td className="py-3.5 px-4"></td>
+                        <td className="py-3.5 px-4 text-right text-[14px] font-bold text-amber-700 tabular-nums">
+                          {formatCurrency(shareData.totalPending)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right text-[15px] font-bold text-slate-900 tabular-nums">
+                          {formatCurrency(shareData.grandTotal)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
               </div>
             )}
 

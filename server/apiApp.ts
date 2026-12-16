@@ -7,6 +7,19 @@ import https from 'node:https';
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
+import {
+  getWhatsAppConfig,
+  getDefaultWhatsAppSettings,
+  normalizePhoneNumber,
+  maskPhoneNumber,
+  checkCustomerServiceWindow,
+  canSendFreeMessage,
+  verifyMetaWebhookSignature,
+  sendWhatsAppTextMessage,
+  sendWhatsAppMedia,
+  buildWhatsAppClickToChatUrl,
+} from './whatsappService';
+import type { WhatsAppSettings, WhatsAppMetrics } from '../src/types';
 
 dns.setDefaultResultOrder('ipv4first');
 
@@ -80,6 +93,14 @@ interface MemoryStore {
     upi_id: string;
     upi_name: string;
     admin_email: string;
+    whatsapp?: WhatsAppSettings;
+  };
+  whatsappEvents: Set<string>;
+  whatsappMetrics: {
+    sentThisMonth: number;
+    sentToday: number;
+    lastResetMonth: string;
+    lastResetDay: string;
   };
   adminAuth: AdminAuthRecord | null;
   claimedAdminEmail: string | null;
@@ -113,6 +134,14 @@ const memoryStore: MemoryStore = {
     upi_id: '',
     upi_name: 'SplitBills Admin',
     admin_email: process.env.ADMIN_EMAIL || '',
+    whatsapp: getDefaultWhatsAppSettings(),
+  },
+  whatsappEvents: new Set<string>(),
+  whatsappMetrics: {
+    sentThisMonth: 0,
+    sentToday: 0,
+    lastResetMonth: new Date().toISOString().slice(0, 7),
+    lastResetDay: new Date().toISOString().slice(0, 10),
   },
   adminAuth: null,
   claimedAdminEmail: null,
@@ -638,13 +667,15 @@ function findPersonByIdentifier(people: any[], rawIdentifier: string): any | nul
   if (digits.length < 7) return null;
   return (
     people.find((p: any) => {
-      const pDigits = normalizePhoneDigits(p.phone || '');
-      if (pDigits.length < 7) return false;
-      if (pDigits === digits) return true;
-      if (pDigits.length >= 10 && digits.length >= 10) {
-        return pDigits.slice(-10) === digits.slice(-10);
-      }
-      return false;
+      const candidates = [normalizePhoneDigits(p.phone || ''), normalizePhoneDigits(p.whatsapp_number || '')];
+      return candidates.some((pDigits) => {
+        if (pDigits.length < 7) return false;
+        if (pDigits === digits) return true;
+        if (pDigits.length >= 10 && digits.length >= 10) {
+          return pDigits.slice(-10) === digits.slice(-10);
+        }
+        return false;
+      });
     }) || null
   );
 }
@@ -712,6 +743,64 @@ function assertDbOk(error: { message?: string; code?: string } | null | undefine
     (err as any).code = error.code;
     throw err;
   }
+}
+
+function isSchemaCacheColumnOrTableError(
+  error: { message?: string; code?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  const code = String(error.code || '').toUpperCase();
+  const msg = String(error.message || '');
+  return (
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    code === '42703' ||
+    code === '42P01' ||
+    /could not find the .* column|schema cache|column .* does not exist|relation .* does not exist/i.test(
+      msg
+    )
+  );
+}
+
+async function insertNotificationLogSafe(sb: SupabaseClient, logRow: Record<string, any>) {
+  try {
+    const { error } = await sb.from('notifications_log').insert([logRow]);
+    if (!error) return;
+    if (isSchemaCacheColumnOrTableError(error)) {
+      const {
+        channel: _c,
+        recipient_phone: _rp,
+        whatsapp_message_id: _wm,
+        ...legacyRow
+      } = logRow;
+      const retry = await sb.from('notifications_log').insert([legacyRow]);
+      if (retry.error && !isNetworkTransportError(retry.error)) {
+        console.warn('Supabase notifications_log insert error:', retry.error.message);
+      }
+      return;
+    }
+    if (!isNetworkTransportError(error)) {
+      console.warn('Supabase notifications_log insert error:', error.message);
+    }
+  } catch {}
+}
+
+async function upsertPeopleSafe(sb: SupabaseClient, rows: Record<string, any>[]) {
+  const { error } = await sb.from('people').upsert(rows);
+  if (!error) return { error: null };
+  if (isSchemaCacheColumnOrTableError(error)) {
+    const legacyRows = rows.map((r) => {
+      const {
+        whatsapp_number: _wn,
+        whatsapp_consent: _wc,
+        last_whatsapp_at: _lw,
+        ...rest
+      } = r;
+      return rest;
+    });
+    return await sb.from('people').upsert(legacyRows);
+  }
+  return { error };
 }
 
 
@@ -1198,6 +1287,7 @@ async function sendAndLogEmail(params: {
   const logRow = {
     id: crypto.randomUUID(),
     type: params.type,
+    channel: 'email' as const,
     recipient_email: params.recipientEmail || 'not-configured',
     recipient_name: params.recipientName || null,
     subject: params.subject,
@@ -1215,15 +1305,204 @@ async function sendAndLogEmail(params: {
 
   const status = await checkSupabaseReachability();
   if (status.reachable && status.client) {
+    await insertNotificationLogSafe(status.client, logRow);
+  }
+
+  // Multi-channel delivery: If WhatsApp is enabled and configured, attempt dispatch under strict Free-Only mode
+  const waConfig = getWhatsAppConfig();
+  const waSettings = memoryStore.settings.whatsapp || getDefaultWhatsAppSettings();
+  if (waConfig.isConfigured && waSettings.enabled && params.type !== 'admin_mfa_otp') {
     try {
-      const { error } = await status.client.from('notifications_log').insert([logRow]);
-      if (error && !isNetworkTransportError(error)) {
-        console.warn('Supabase notifications_log insert error:', error.message);
+      const isAdminAlert = params.type === 'payment_marked_alert';
+      const businessWaNorm = normalizePhoneNumber(waSettings.business_phone_number);
+
+      const targetPerson = isAdminAlert
+        ? memoryStore.people.find(
+            (p) =>
+              (params.recipientEmail &&
+                p.email &&
+                p.email.toLowerCase() === params.recipientEmail.toLowerCase()) ||
+              (businessWaNorm &&
+                (normalizePhoneNumber(p.whatsapp_number) === businessWaNorm ||
+                  normalizePhoneNumber(p.phone) === businessWaNorm))
+          )
+        : params.relatedPersonId
+        ? memoryStore.people.find((p) => p.id === params.relatedPersonId)
+        : memoryStore.people.find(
+            (p) =>
+              params.recipientEmail &&
+              p.email &&
+              p.email.toLowerCase() === params.recipientEmail.toLowerCase()
+          );
+
+      const rawPhone = isAdminAlert
+        ? waSettings.business_phone_number || targetPerson?.whatsapp_number || targetPerson?.phone
+        : targetPerson?.whatsapp_number || targetPerson?.phone;
+      const cleanPhone = normalizePhoneNumber(rawPhone);
+      const hasConsent = isAdminAlert ? true : targetPerson?.whatsapp_consent !== false;
+
+      if (cleanPhone && hasConsent) {
+        const currentMonth = new Date().toISOString().slice(0, 7);
+        const currentDay = new Date().toISOString().slice(0, 10);
+        if (memoryStore.whatsappMetrics.lastResetMonth !== currentMonth) {
+          memoryStore.whatsappMetrics.sentThisMonth = 0;
+          memoryStore.whatsappMetrics.lastResetMonth = currentMonth;
+        }
+        if (memoryStore.whatsappMetrics.lastResetDay !== currentDay) {
+          memoryStore.whatsappMetrics.sentToday = 0;
+          memoryStore.whatsappMetrics.lastResetDay = currentDay;
+        }
+        const monthLogCount = memoryStore.notificationLogs.filter(
+          (n) =>
+            n.channel === 'whatsapp' &&
+            String(n.created_at || '').startsWith(currentMonth) &&
+            n.delivery_status !== 'skipped_outside_window' &&
+            n.delivery_status !== 'failed'
+        ).length;
+        const effectiveMonthlySent = Math.max(memoryStore.whatsappMetrics.sentThisMonth, monthLogCount);
+
+        const canSend = canSendFreeMessage({
+          recipientPhone: cleanPhone,
+          lastIncomingIso: targetPerson?.last_whatsapp_at,
+          monthlySentCount: effectiveMonthlySent,
+          settings: waSettings,
+        });
+
+        if (canSend.allowed) {
+          memoryStore.whatsappMetrics.sentThisMonth = effectiveMonthlySent + 1;
+          memoryStore.whatsappMetrics.sentToday++;
+          const waRes = await sendWhatsAppTextMessage(cleanPhone, params.plainMessage);
+          const waLogRow = {
+            id: crypto.randomUUID(),
+            type: params.type,
+            channel: 'whatsapp' as const,
+            recipient_email: params.recipientEmail || 'not-configured',
+            recipient_phone: cleanPhone,
+            recipient_name: params.recipientName || targetPerson?.name || null,
+            subject: params.subject,
+            message: params.plainMessage,
+            delivery_status: waRes.success ? ('sent' as const) : ('failed' as const),
+            provider_id: waRes.messageId || null,
+            whatsapp_message_id: waRes.messageId || null,
+            error_message: waRes.error || null,
+            related_person_id: params.relatedPersonId || null,
+            related_request_id: params.relatedRequestId || null,
+            is_read: true,
+            created_at: new Date().toISOString(),
+          };
+          memoryStore.notificationLogs = [waLogRow, ...memoryStore.notificationLogs].slice(0, 300);
+          if (status.reachable && status.client) {
+            await insertNotificationLogSafe(status.client, waLogRow);
+          }
+        } else if (canSend.reason?.includes('customer service window') || canSend.reason?.includes('Free-Only')) {
+          const skippedRow = {
+            id: crypto.randomUUID(),
+            type: params.type,
+            channel: 'whatsapp' as const,
+            recipient_email: params.recipientEmail || 'not-configured',
+            recipient_phone: cleanPhone,
+            recipient_name: params.recipientName || targetPerson?.name || null,
+            subject: params.subject,
+            message: params.plainMessage,
+            delivery_status: 'skipped_outside_window' as const,
+            provider_id: null,
+            whatsapp_message_id: null,
+            error_message: canSend.reason,
+            related_person_id: params.relatedPersonId || null,
+            related_request_id: params.relatedRequestId || null,
+            is_read: true,
+            created_at: new Date().toISOString(),
+          };
+          memoryStore.notificationLogs = [skippedRow, ...memoryStore.notificationLogs].slice(0, 300);
+          if (status.reachable && status.client) {
+            await insertNotificationLogSafe(status.client, skippedRow);
+          }
+        }
       }
-    } catch {}
+    } catch (waErr) {
+      console.warn('WhatsApp notification dispatch error:', waErr);
+    }
   }
 
   return logRow;
+}
+
+function getWhatsAppMetrics(state: {
+  notificationLogs: any[];
+  people: any[];
+  settings: { whatsapp?: WhatsAppSettings };
+}): WhatsAppMetrics {
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentDay = new Date().toISOString().slice(0, 10);
+
+  if (memoryStore.whatsappMetrics.lastResetMonth !== currentMonth) {
+    memoryStore.whatsappMetrics.sentThisMonth = 0;
+    memoryStore.whatsappMetrics.lastResetMonth = currentMonth;
+  }
+  if (memoryStore.whatsappMetrics.lastResetDay !== currentDay) {
+    memoryStore.whatsappMetrics.sentToday = 0;
+    memoryStore.whatsappMetrics.lastResetDay = currentDay;
+  }
+
+  const waLogs = (state.notificationLogs || []).filter((n: any) => n.channel === 'whatsapp');
+  const sentTodayFromLogs = waLogs.filter(
+    (n: any) =>
+      String(n.created_at || '').startsWith(currentDay) &&
+      n.delivery_status !== 'skipped_outside_window' &&
+      n.delivery_status !== 'failed'
+  ).length;
+  const sentThisMonthFromLogs = waLogs.filter(
+    (n: any) =>
+      String(n.created_at || '').startsWith(currentMonth) &&
+      n.delivery_status !== 'skipped_outside_window' &&
+      n.delivery_status !== 'failed'
+  ).length;
+
+  const sentToday = Math.max(memoryStore.whatsappMetrics.sentToday, sentTodayFromLogs);
+  const sentThisMonth = Math.max(memoryStore.whatsappMetrics.sentThisMonth, sentThisMonthFromLogs);
+
+  const deliveredCount = waLogs.filter(
+    (n: any) => n.delivery_status === 'delivered' || n.delivery_status === 'read'
+  ).length;
+  const failedCount = waLogs.filter((n: any) => n.delivery_status === 'failed').length;
+  const skippedCount = waLogs.filter((n: any) => n.delivery_status === 'skipped_outside_window').length;
+  const emailFallbackCount = waLogs.filter(
+    (n: any) => n.delivery_status === 'fallback_email' || n.delivery_status === 'skipped_outside_window'
+  ).length;
+  const pendingCount = waLogs.filter((n: any) => n.delivery_status === 'sent').length;
+
+  const limit = state.settings.whatsapp?.monthly_free_limit ?? 1000;
+  const safety = state.settings.whatsapp?.safety_threshold ?? 50;
+  const effectiveMax = Math.max(0, limit - safety);
+  const remainingQuota = Math.max(0, effectiveMax - sentThisMonth);
+
+  let activeWindowsCount = 0;
+  let expiredWindowsCount = 0;
+  for (const p of state.people || []) {
+    if (p.last_whatsapp_at) {
+      if (checkCustomerServiceWindow(p.last_whatsapp_at).isOpen) {
+        activeWindowsCount++;
+      } else {
+        expiredWindowsCount++;
+      }
+    }
+  }
+
+  return {
+    sentToday,
+    sentThisMonth,
+    monthlyLimit: limit,
+    remainingQuota,
+    pendingCount,
+    deliveredCount,
+    failedCount,
+    skippedCount,
+    activeWindowsCount,
+    expiredWindowsCount,
+    emailFallbackCount,
+    estimatedCost: 0,
+    warningThresholdReached: remainingQuota <= safety,
+  };
 }
 
 async function loadStateFromDbOrMemory() {
@@ -1302,7 +1581,18 @@ async function loadStateFromDbOrMemory() {
     }
 
     const cards = !cardsRes.error ? cardsRes.data || [] : memoryStore.cards;
-    const people = !peopleRes.error ? peopleRes.data || [] : memoryStore.people;
+    const prevPersonById = new Map<string, any>(memoryStore.people.map((p: any) => [p.id, p]));
+    const people = !peopleRes.error
+      ? (peopleRes.data || []).map((p: any) => {
+          const prev = prevPersonById.get(p.id);
+          return {
+            ...p,
+            whatsapp_number: p.whatsapp_number ?? prev?.whatsapp_number,
+            whatsapp_consent: p.whatsapp_consent ?? prev?.whatsapp_consent ?? true,
+            last_whatsapp_at: p.last_whatsapp_at ?? prev?.last_whatsapp_at,
+          };
+        })
+      : memoryStore.people;
     const bills = !billsRes.error
       ? (billsRes.data || []).map((b: any) => ({
           ...b,
@@ -1346,6 +1636,9 @@ async function loadStateFromDbOrMemory() {
             general.value.admin_email !== undefined
               ? String(general.value.admin_email)
               : settings.admin_email,
+          whatsapp: general.value.whatsapp
+            ? { ...getDefaultWhatsAppSettings(), ...general.value.whatsapp }
+            : settings.whatsapp || getDefaultWhatsAppSettings(),
         };
       }
       const adminAuthRow = settingsRes.data.find((r: any) => r.key === 'admin_auth');
@@ -1370,7 +1663,21 @@ async function loadStateFromDbOrMemory() {
 
     const paymentRequests = !reqRes.error ? reqRes.data || [] : memoryStore.paymentRequests;
     const loginLogs = !loginRes.error ? loginRes.data || [] : memoryStore.loginLogs;
-    const notificationLogs = !notifRes.error ? notifRes.data || [] : memoryStore.notificationLogs;
+    const prevNotifById = new Map<string, any>(memoryStore.notificationLogs.map((n: any) => [n.id, n]));
+    const notificationLogs = !notifRes.error
+      ? (notifRes.data || []).map((n: any) => {
+          const prev = prevNotifById.get(n.id);
+          return {
+            ...n,
+            channel:
+              n.channel ||
+              prev?.channel ||
+              (String(n.type || '').startsWith('whatsapp_') ? 'whatsapp' : 'email'),
+            recipient_phone: n.recipient_phone ?? prev?.recipient_phone,
+            whatsapp_message_id: n.whatsapp_message_id ?? prev?.whatsapp_message_id,
+          };
+        })
+      : memoryStore.notificationLogs;
 
     memoryStore.cards = cards;
     memoryStore.people = people;
@@ -1420,13 +1727,21 @@ async function loadStateFromDbOrMemory() {
 export function createApiApp() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '10mb' }));
+  app.use(
+    express.json({
+      limit: '10mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf;
+      },
+    })
+  );
 
   /* =========================================================
      HEALTH & PUBLIC NON-SENSITIVE CONFIG
   ========================================================= */
   app.get('/api/health', async (_req: Request, res: Response) => {
     const status = await checkSupabaseReachability(true);
+    const waConfig = getWhatsAppConfig();
     res.json({
       ok: true,
       resendConfigured: Boolean(cleanEnvValue(process.env.RESEND_API_KEY)),
@@ -1439,6 +1754,8 @@ export function createApiApp() {
         cleanEnvValue(process.env.Notify_Mailer) ||
           cleanEnvValue(process.env.NOTIFY_MAILER)
       ),
+      whatsAppConfigured: waConfig.isConfigured,
+      whatsAppPhoneNumberId: waConfig.phoneNumberId ? `...${waConfig.phoneNumberId.slice(-4)}` : undefined,
       supabaseConfigured: status.configured,
       supabaseReachable: status.reachable,
       supabaseDiagnostic: status.diagnostic,
@@ -1536,6 +1853,8 @@ export function createApiApp() {
     res.json({
       upi_id: state.settings.upi_id || '',
       upi_name: state.settings.upi_name || 'SplitBills Admin',
+      business_whatsapp_number: state.settings.whatsapp?.business_phone_number || '',
+      whatsapp_enabled: Boolean(state.settings.whatsapp?.enabled),
     });
   });
 
@@ -2084,7 +2403,7 @@ export function createApiApp() {
 
   app.post('/api/admin/people', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     try {
-      const { id, name, email, phone, notes } = req.body || {};
+      const { id, name, email, phone, whatsapp_number, whatsapp_consent, notes } = req.body || {};
       const cleanName = typeof name === 'string' ? name.trim() : '';
       if (!cleanName) {
         res.status(400).json({ error: 'Person name is required.' });
@@ -2108,12 +2427,22 @@ export function createApiApp() {
         return;
       }
 
+      const rawPhone = typeof phone === 'string' && phone.trim() ? phone.trim() : null;
+      const rawWaPhone =
+        typeof whatsapp_number === 'string' && whatsapp_number.trim()
+          ? whatsapp_number.trim()
+          : rawPhone;
+      const cleanWaPhone = rawWaPhone ? normalizePhoneNumber(rawWaPhone) : null;
+
       const now = new Date().toISOString();
       const record = {
         id: targetId,
         name: cleanName,
         email: cleanEmail || null,
-        phone: typeof phone === 'string' && phone.trim() ? phone.trim() : null,
+        phone: rawPhone,
+        whatsapp_number: cleanWaPhone,
+        whatsapp_consent: whatsapp_consent !== undefined ? Boolean(whatsapp_consent) : (existing?.whatsapp_consent ?? true),
+        last_whatsapp_at: existing?.last_whatsapp_at || null,
         notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
         created_at: isEditing && existing?.created_at ? existing.created_at : now,
         updated_at: now,
@@ -2121,7 +2450,7 @@ export function createApiApp() {
 
       const sb = await getReadySupabaseOrThrow();
       if (sb) {
-        const { error } = await sb.from('people').upsert([record]);
+        const { error } = await upsertPeopleSafe(sb, [record]);
         assertDbOk(error, 'people upsert');
       }
 
@@ -2134,6 +2463,9 @@ export function createApiApp() {
           ...record,
           email: record.email || undefined,
           phone: record.phone || undefined,
+          whatsapp_number: record.whatsapp_number || undefined,
+          whatsapp_consent: record.whatsapp_consent,
+          last_whatsapp_at: record.last_whatsapp_at || undefined,
           notes: record.notes || undefined,
         },
       });
@@ -2562,17 +2894,28 @@ export function createApiApp() {
 
   app.post('/api/admin/settings', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     try {
-      const { upi_id, upi_name, admin_email } = req.body || {};
+      const { upi_id, upi_name, admin_email, whatsapp } = req.body || {};
       const cleanAdminEmail = String(admin_email || '').trim().toLowerCase();
       if (cleanAdminEmail && !isValidEmail(cleanAdminEmail)) {
         res.status(400).json({ error: 'Please enter a valid Admin email address.' });
         return;
       }
 
+      const currentWa = memoryStore.settings.whatsapp || getDefaultWhatsAppSettings();
       const nextSettings = {
         upi_id: String(upi_id || '').trim(),
         upi_name: String(upi_name || '').trim() || 'SplitBills Admin',
         admin_email: cleanAdminEmail,
+        whatsapp: whatsapp
+          ? {
+              enabled: Boolean(whatsapp.enabled),
+              free_only_mode: whatsapp.free_only_mode !== false,
+              email_fallback: whatsapp.email_fallback !== false,
+              business_phone_number: String(whatsapp.business_phone_number || '').trim(),
+              monthly_free_limit: Math.max(10, Number(whatsapp.monthly_free_limit) || 1000),
+              safety_threshold: Math.max(0, Number(whatsapp.safety_threshold) || 50),
+            }
+          : currentWa,
       };
 
       const sb = await getReadySupabaseOrThrow();
@@ -2595,6 +2938,395 @@ export function createApiApp() {
       res.json({ ok: true, settings: memoryStore.settings });
     } catch (err: any) {
       res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to save settings to database.' });
+    }
+  });
+
+  /* =========================================================
+     META WHATSAPP CLOUD API WEBHOOK & ADMIN ENDPOINTS
+  ========================================================= */
+
+  /**
+   * Meta Webhook Verification Challenge (GET)
+   * Meta sends hub.mode, hub.verify_token, hub.challenge
+   */
+  app.get('/api/whatsapp/webhook', (req: Request, res: Response) => {
+    const mode = req.query['hub.mode'];
+    const token = req.query['hub.verify_token'];
+    const challenge = req.query['hub.challenge'];
+
+    const cfg = getWhatsAppConfig();
+    const expectedToken = cfg.verifyToken || 'splitbills_verify_token';
+
+    if (mode === 'subscribe' && token === expectedToken) {
+      console.log('WhatsApp webhook verified successfully by Meta.');
+      res.status(200).send(challenge);
+    } else {
+      console.warn('WhatsApp webhook verification rejected: token mismatch.');
+      res.status(403).send('Forbidden: Verification token mismatch.');
+    }
+  });
+
+  /**
+   * Meta Inbound Webhook Event Handler (POST)
+   * Receives incoming messages (customer initiated) and delivery statuses
+   */
+  app.post('/api/whatsapp/webhook', async (req: any, res: Response) => {
+    const cfg = getWhatsAppConfig();
+    const signature = req.headers['x-hub-signature-256'] as string | undefined;
+
+    // Verify HMAC-SHA256 signature if app secret is configured
+    if (
+      cfg.appSecret &&
+      !verifyMetaWebhookSignature(req.rawBody || JSON.stringify(req.body), signature, cfg.appSecret)
+    ) {
+      console.warn('WhatsApp webhook rejected: invalid x-hub-signature-256.');
+      res.status(401).json({ error: 'Invalid webhook signature.' });
+      return;
+    }
+
+    // Acknowledge Meta immediately with 200 OK
+    res.status(200).json({ status: 'ok' });
+
+    try {
+      const body = req.body;
+      if (body?.object !== 'whatsapp_business_account' || !Array.isArray(body?.entry)) {
+        return;
+      }
+
+      const state = await loadStateFromDbOrMemory();
+
+      for (const entry of body.entry) {
+        if (!Array.isArray(entry.changes)) continue;
+        for (const change of entry.changes) {
+          const val = change.value;
+          if (!val || val.messaging_product !== 'whatsapp') continue;
+
+          // 1. Process Message Delivery Status Updates (delivered, read, failed)
+          if (Array.isArray(val.statuses)) {
+            for (const st of val.statuses) {
+              const statusId = typeof st.id === 'string' ? st.id.trim() : '';
+              const rawStatus = typeof st.status === 'string' ? st.status.trim() : '';
+              if (!statusId || !/^[A-Za-z0-9_.:=-]{4,180}$/.test(statusId)) continue;
+              if (!['sent', 'delivered', 'read', 'failed'].includes(rawStatus)) continue;
+              const deliveryStatus = rawStatus as 'sent' | 'delivered' | 'read' | 'failed';
+              const errMsg = typeof st.errors?.[0]?.message === 'string' ? st.errors[0].message : undefined;
+
+              memoryStore.notificationLogs = memoryStore.notificationLogs.map((log) => {
+                if (log.whatsapp_message_id === statusId || log.provider_id === statusId) {
+                  return {
+                    ...log,
+                    delivery_status: deliveryStatus,
+                    error_message: errMsg || log.error_message,
+                  };
+                }
+                return log;
+              });
+
+              const statusDb = await checkSupabaseReachability();
+              if (statusDb.reachable && statusDb.client) {
+                try {
+                  await statusDb.client
+                    .from('notifications_log')
+                    .update({
+                      delivery_status: deliveryStatus,
+                      error_message: errMsg || null,
+                    })
+                    .eq('whatsapp_message_id', statusId);
+                  await statusDb.client
+                    .from('notifications_log')
+                    .update({
+                      delivery_status: deliveryStatus,
+                      error_message: errMsg || null,
+                    })
+                    .eq('provider_id', statusId);
+                } catch {}
+              }
+            }
+          }
+
+          // 2. Process Inbound Customer Messages
+          if (Array.isArray(val.messages)) {
+            for (const msg of val.messages) {
+              const messageId = msg.id;
+              const rawFrom = msg.from;
+              const cleanFrom = normalizePhoneNumber(rawFrom);
+              if (!cleanFrom) continue;
+
+              // Deduplication
+              if (memoryStore.whatsappEvents.has(messageId)) {
+                continue;
+              }
+              memoryStore.whatsappEvents.add(messageId);
+
+              const sbStatus = await checkSupabaseReachability();
+              if (sbStatus.reachable && sbStatus.client) {
+                try {
+                  await sbStatus.client.from('whatsapp_events').upsert([
+                    {
+                      event_id: messageId,
+                      event_type: msg.type || 'text',
+                      from_phone: cleanFrom,
+                      created_at: new Date().toISOString(),
+                    },
+                  ]);
+                } catch {}
+              }
+
+              // Match customer by phone number
+              const matchedPerson = state.people.find((p: any) => {
+                const pWa = normalizePhoneNumber(p.whatsapp_number);
+                const pPhone = normalizePhoneNumber(p.phone);
+                return pWa === cleanFrom || pPhone === cleanFrom;
+              });
+
+              const nowIso = new Date().toISOString();
+
+              if (matchedPerson) {
+                // Customer-initiated message received: Opens the 24-hour customer service window!
+                matchedPerson.last_whatsapp_at = nowIso;
+                memoryStore.people = memoryStore.people.map((p) =>
+                  p.id === matchedPerson.id ? { ...p, last_whatsapp_at: nowIso } : p
+                );
+
+                if (sbStatus.reachable && sbStatus.client) {
+                  try {
+                    await sbStatus.client
+                      .from('people')
+                      .update({ last_whatsapp_at: nowIso, updated_at: nowIso })
+                      .eq('id', matchedPerson.id);
+                  } catch {}
+                }
+
+                // Check pending balance and expenses
+                const personTxs = state.transactions.filter(
+                  (t: any) => t.cost_to_person_id === matchedPerson.id
+                );
+                const pendingTxs = personTxs.filter((t: any) => t.payment_status === 'pending');
+                const totalPending = pendingTxs.reduce(
+                  (sum: number, t: any) => sum + (Number(t.amount) || 0),
+                  0
+                );
+
+                // Generate or retrieve portal link and temp code
+                const rawToken = crypto.randomBytes(32).toString('hex');
+                const tempCode = Math.floor(100000 + Math.random() * 900000).toString();
+                const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+                const tokenRecord: StoredToken = {
+                  id: crypto.randomUUID(),
+                  person_id: matchedPerson.id,
+                  person_name: matchedPerson.name,
+                  person_email: matchedPerson.email || `${cleanFrom}@splitbills.local`,
+                  token_hash: sha256(rawToken),
+                  code_hash: sha256(tempCode),
+                  attempts: 0,
+                  used: false,
+                  expires_at: expiresAt,
+                  created_at: nowIso,
+                };
+
+                memoryStore.tokens = [
+                  tokenRecord,
+                  ...memoryStore.tokens.filter((t) => t.person_id !== matchedPerson.id),
+                ].slice(0, 200);
+
+                if (sbStatus.reachable && sbStatus.client) {
+                  try {
+                    await sbStatus.client.from('user_access_tokens').insert([tokenRecord]);
+                  } catch {}
+                }
+
+                const origin = resolveAppOrigin(req);
+                const portalUrl = `${origin}/?portal_token=${encodeURIComponent(
+                  rawToken
+                )}&email=${encodeURIComponent(matchedPerson.email || '')}`;
+
+                // Group pending summary by card
+                const cardSummaryMap = new Map<string, number>();
+                for (const tx of pendingTxs) {
+                  cardSummaryMap.set(
+                    tx.card_name,
+                    (cardSummaryMap.get(tx.card_name) || 0) + (Number(tx.amount) || 0)
+                  );
+                }
+
+                let cardBreakdown = '';
+                if (cardSummaryMap.size > 0) {
+                  cardBreakdown = Array.from(cardSummaryMap.entries())
+                    .map(([cName, amt]) => `  • ${cName}: *${formatInr(amt)}*`)
+                    .join('\n');
+                } else {
+                  cardBreakdown = '  • All current expenses are settled! 🎉';
+                }
+
+                const upiId = state.settings.upi_id;
+                const upiText =
+                  upiId && totalPending > 0
+                    ? `\n💳 *Direct UPI ID:* \`${upiId}\`\n(Or open UPI directly inside the portal link below)`
+                    : '';
+
+                const replyLines = [
+                  `👋 *Hi ${matchedPerson.name}!*`,
+                  '',
+                  `Here is your latest *SplitBills* payment summary:`,
+                  `💰 *Total Pending:* *${formatInr(totalPending)}*`,
+                  cardBreakdown,
+                  upiText,
+                  '',
+                  `🔗 *View Statements, UPI QR & Mark as Paid:*`,
+                  portalUrl,
+                  '',
+                  `🔑 *Your Temporary Access Code:* \`${tempCode}\``,
+                  '',
+                  `_Free Customer Service Window active for 24 hours. Reply anytime to get fresh details!_`,
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+
+                // Enforce Free-Only Mode: Recipient just initiated message, so 24h window is open!
+                const waSettings = state.settings.whatsapp || getDefaultWhatsAppSettings();
+                const currentMetrics = getWhatsAppMetrics(state);
+                const canSend = canSendFreeMessage({
+                  recipientPhone: cleanFrom,
+                  lastIncomingIso: nowIso,
+                  monthlySentCount: currentMetrics.sentThisMonth,
+                  settings: waSettings,
+                });
+
+                if (cfg.isConfigured && canSend.allowed) {
+                  memoryStore.whatsappMetrics.sentThisMonth = currentMetrics.sentThisMonth + 1;
+                  memoryStore.whatsappMetrics.sentToday = currentMetrics.sentToday + 1;
+
+                  const sendRes = await sendWhatsAppTextMessage(cleanFrom, replyLines);
+
+                  const logRow = {
+                    id: crypto.randomUUID(),
+                    type: 'whatsapp_statement' as const,
+                    channel: 'whatsapp' as const,
+                    recipient_email: matchedPerson.email || 'not-provided',
+                    recipient_phone: cleanFrom,
+                    recipient_name: matchedPerson.name,
+                    subject: `WhatsApp: Payment Details (${formatInr(totalPending)})`,
+                    message: `Payment details & portal link delivered to ${cleanFrom} via Meta WhatsApp Cloud API.`,
+                    delivery_status: sendRes.success ? ('sent' as const) : ('failed' as const),
+                    provider_id: sendRes.messageId || null,
+                    whatsapp_message_id: sendRes.messageId || null,
+                    error_message: sendRes.error || null,
+                    related_person_id: matchedPerson.id,
+                    is_read: true,
+                    created_at: nowIso,
+                  };
+
+                  memoryStore.notificationLogs = [logRow, ...memoryStore.notificationLogs].slice(0, 300);
+                  if (sbStatus.reachable && sbStatus.client) {
+                    await insertNotificationLogSafe(sbStatus.client, logRow);
+                  }
+                }
+              } else {
+                // Inbound message from unrecognized number
+                const waSettings = state.settings.whatsapp || getDefaultWhatsAppSettings();
+                const currentMetrics = getWhatsAppMetrics(state);
+                const canSend = canSendFreeMessage({
+                  recipientPhone: cleanFrom,
+                  lastIncomingIso: nowIso,
+                  monthlySentCount: currentMetrics.sentThisMonth,
+                  settings: waSettings,
+                });
+                if (cfg.isConfigured && canSend.allowed) {
+                  memoryStore.whatsappMetrics.sentThisMonth = currentMetrics.sentThisMonth + 1;
+                  memoryStore.whatsappMetrics.sentToday = currentMetrics.sentToday + 1;
+                  await sendWhatsAppTextMessage(
+                    cleanFrom,
+                    `👋 Hello! Your phone number (+${cleanFrom}) was not found in our SplitBills directory. Please check with your administrator or verify your registered mobile number.`
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error('WhatsApp webhook processing error:', err);
+    }
+  });
+
+  /**
+   * Admin WhatsApp Cloud API Status & Quota Metrics
+   */
+  app.get('/api/admin/whatsapp/status', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
+    const cfg = getWhatsAppConfig();
+    const state = await loadStateFromDbOrMemory();
+    const metrics = getWhatsAppMetrics(state);
+
+    res.json({
+      isConfigured: cfg.isConfigured,
+      phoneNumberId: cfg.phoneNumberId ? `...${cfg.phoneNumberId.slice(-4)}` : '',
+      apiVersion: cfg.apiVersion,
+      hasAppSecret: Boolean(cfg.appSecret),
+      settings: state.settings.whatsapp || getDefaultWhatsAppSettings(),
+      metrics,
+    });
+  });
+
+  /**
+   * Admin WhatsApp Test Message
+   */
+  app.post('/api/admin/whatsapp/test', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { to_phone, message } = req.body || {};
+      const cleanPhone = normalizePhoneNumber(to_phone);
+      if (!cleanPhone) {
+        res.status(400).json({ error: 'Please provide a valid recipient phone number (e.g. +91 98765 43210).' });
+        return;
+      }
+
+      const cfg = getWhatsAppConfig();
+      if (!cfg.isConfigured) {
+        res.status(400).json({
+          error: 'Meta WhatsApp Cloud API is not configured. Add WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in environment.',
+        });
+        return;
+      }
+
+      const testMsg =
+        message?.trim() ||
+        '🧪 Test notification from SplitBills via official Meta WhatsApp Cloud API! Your WhatsApp messaging channel is connected and working successfully.';
+
+      const sendRes = await sendWhatsAppTextMessage(cleanPhone, testMsg);
+
+      if (sendRes.success) {
+        memoryStore.whatsappMetrics.sentThisMonth++;
+        memoryStore.whatsappMetrics.sentToday++;
+
+        const logRow = {
+          id: crypto.randomUUID(),
+          type: 'whatsapp_payment_alert' as const,
+          channel: 'whatsapp' as const,
+          recipient_email: 'admin-test',
+          recipient_phone: cleanPhone,
+          recipient_name: 'Admin Test',
+          subject: 'WhatsApp Cloud API Test Message',
+          message: testMsg,
+          delivery_status: 'sent' as const,
+          provider_id: sendRes.messageId || null,
+          whatsapp_message_id: sendRes.messageId || null,
+          error_message: null,
+          is_read: true,
+          created_at: new Date().toISOString(),
+        };
+        memoryStore.notificationLogs = [logRow, ...memoryStore.notificationLogs].slice(0, 300);
+        const sbStatus = await checkSupabaseReachability();
+        if (sbStatus.reachable && sbStatus.client) {
+          await insertNotificationLogSafe(sbStatus.client, logRow);
+        }
+      }
+
+      res.json({
+        success: sendRes.success,
+        messageId: sendRes.messageId,
+        error: sendRes.error,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to send WhatsApp test message.' });
     }
   });
 
@@ -2722,6 +3454,15 @@ export function createApiApp() {
 
     const safeName = escapeHtml(personName || 'there');
     const safeCustom = customMessage ? `<p style="color:#475569;font-size:14px;">${escapeHtml(customMessage)}</p>` : '';
+    const waClickToChatUrl =
+      state.settings.whatsapp?.enabled && state.settings.whatsapp?.business_phone_number
+        ? buildWhatsAppClickToChatUrl(state.settings.whatsapp.business_phone_number, 'GET PAYMENT DETAILS')
+        : '';
+    const waEmailSection = waClickToChatUrl
+      ? `<p style="text-align:center;margin:14px 0;">
+          <a href="${waClickToChatUrl}" style="display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;">Get Instant Details on WhatsApp</a>
+        </p>`
+      : '';
     const html = `
       <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
         <h2 style="margin:0 0 8px;color:#0f172a;">SplitBills Statement Access</h2>
@@ -2738,6 +3479,7 @@ export function createApiApp() {
         <p style="text-align:center;margin:24px 0;">
           <a href="${portalUrl}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;font-size:14px;">Open Your SplitBills Portal</a>
         </p>
+        ${waEmailSection}
         <p style="color:#64748b;font-size:12px;line-height:1.5;">
           This secure link and temporary code expire in 7 days. Never share this code with anyone else.
         </p>
@@ -3022,6 +3764,8 @@ export function createApiApp() {
       upiConfig: {
         upi_id: state.settings.upi_id,
         upi_name: state.settings.upi_name,
+        business_whatsapp_number: state.settings.whatsapp?.business_phone_number || '',
+        whatsapp_enabled: Boolean(state.settings.whatsapp?.enabled),
       },
     });
   });
