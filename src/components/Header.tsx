@@ -7,12 +7,24 @@ import {
   Bell,
   LogOut,
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
 } from 'lucide-react';
 import { ActiveTab } from '../types';
 import { SAMPLE_BILLS_DRIVE_URL } from './InstructionsModal';
+import {
+  formatBillingMonth,
+  getCurrentBillingMonth,
+  isValidStatementMonth,
+  shiftBillingMonth,
+} from '../services/billingCycle';
 
 interface HeaderProps {
   activeTab: ActiveTab;
+  selectedMonth: string; // 'YYYY-MM' or 'all'
+  availableMonths: string[];
+  onSelectMonth: (month: string) => void;
   isSupabaseConnected: boolean;
   dbHealthy?: boolean;
   pendingAlertsCount: number;
@@ -25,6 +37,9 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
+  selectedMonth,
+  availableMonths,
+  onSelectMonth,
   isSupabaseConnected,
   dbHealthy = true,
   pendingAlertsCount,
@@ -35,11 +50,13 @@ export const Header: React.FC<HeaderProps> = ({
   const getTabDetails = (tab: ActiveTab) => {
     switch (tab) {
       case 'dashboard':
-        return { title: 'Dashboard Overview', breadcrumb: 'Overview' };
+        return { title: 'Monthly Ledger Dashboard', breadcrumb: 'Overview' };
       case 'cards':
         return { title: 'Credit Cards', breadcrumb: 'Credit Cards' };
       case 'monthly':
-        return { title: 'Card-Wise Monthly Records', breadcrumb: 'Monthly Records' };
+        return { title: 'Monthly Billing Records', breadcrumb: 'Monthly Records' };
+      case 'calendar':
+        return { title: 'Expense Calendar View', breadcrumb: 'Calendar View' };
       case 'people':
         return { title: 'People & Email Access', breadcrumb: 'People' };
       case 'sorting':
@@ -54,18 +71,78 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const details = getTabDetails(activeTab);
+  const currentMonth = getCurrentBillingMonth();
+  const isAllMonths = selectedMonth === 'all';
+
+  const handleStepMonth = (delta: number) => {
+    const base = isValidStatementMonth(selectedMonth) ? selectedMonth : currentMonth;
+    onSelectMonth(shiftBillingMonth(base, delta));
+  };
+
+  const optionMonths = Array.from(
+    new Set([
+      ...availableMonths,
+      ...(isValidStatementMonth(selectedMonth) ? [selectedMonth] : []),
+      currentMonth,
+    ])
+  ).sort((a, b) => b.localeCompare(a));
 
   return (
-    <header className="h-16 px-8 border-b border-slate-200/80 bg-white flex items-center justify-between sticky top-0 z-10 print:hidden shrink-0">
+    <header className="h-16 px-6 lg:px-8 border-b border-slate-200/80 bg-white flex items-center justify-between gap-4 sticky top-0 z-10 print:hidden shrink-0">
       {/* Left: Breadcrumbs & Section Title */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span className="text-[13px] font-medium text-slate-500 whitespace-nowrap">{details.breadcrumb}</span>
-        <span className="text-slate-300">/</span>
-        <h1 className="text-[15px] font-semibold text-slate-900 tracking-tight truncate">{details.title}</h1>
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="text-[13px] font-medium text-slate-500 whitespace-nowrap hidden sm:inline">
+          {details.breadcrumb}
+        </span>
+        <span className="text-slate-300 hidden sm:inline">/</span>
+        <h1 className="text-[15px] font-semibold text-slate-900 tracking-tight truncate">
+          {details.title}
+        </h1>
+      </div>
+
+      {/* Center: Global Billing Month Selector */}
+      <div
+        className="flex items-center bg-slate-50 border border-slate-200 rounded-lg p-0.5 shrink-0"
+        title="Global Billing Month — filters Dashboard, Monthly Records, Bill Sorting, My Share, and Alerts"
+      >
+        <button
+          type="button"
+          onClick={() => handleStepMonth(-1)}
+          className="p-1.5 rounded-md text-slate-600 hover:bg-white hover:text-slate-900 transition-colors"
+          aria-label="Previous billing month"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+        </button>
+
+        <div className="flex items-center gap-1.5 px-1.5">
+          <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          <select
+            aria-label="Select billing month"
+            value={isAllMonths ? 'all' : selectedMonth}
+            onChange={(e) => onSelectMonth(e.target.value)}
+            className="bg-transparent text-[12px] font-semibold text-slate-900 focus:outline-none cursor-pointer pr-1"
+          >
+            {optionMonths.map((m) => (
+              <option key={m} value={m}>
+                {formatBillingMonth(m)}
+              </option>
+            ))}
+            <option value="all">All Months</option>
+          </select>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => handleStepMonth(1)}
+          className="p-1.5 rounded-md text-slate-600 hover:bg-white hover:text-slate-900 transition-colors"
+          aria-label="Next billing month"
+        >
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
       </div>
 
       {/* Right: Alerts, Practice Bills, Live DB Status, Sign Out */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         {pendingAlertsCount > 0 && (
           <button
             onClick={onNavigateAlerts}
@@ -73,7 +150,8 @@ export const Header: React.FC<HeaderProps> = ({
             title="View pending payment approvals & alerts"
           >
             <Bell className="w-3.5 h-3.5 text-amber-700" />
-            <span>{pendingAlertsCount} Pending Approval</span>
+            <span className="hidden lg:inline">{pendingAlertsCount} Pending Approval</span>
+            <span className="lg:hidden">{pendingAlertsCount}</span>
           </button>
         )}
 
@@ -81,7 +159,7 @@ export const Header: React.FC<HeaderProps> = ({
           href={SAMPLE_BILLS_DRIVE_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-amber-50/80 text-amber-900 border border-amber-200/80 hover:bg-amber-100 transition-colors shrink-0 shadow-2xs whitespace-nowrap"
+          className="hidden 2xl:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-amber-50/80 text-amber-900 border border-amber-200/80 hover:bg-amber-100 transition-colors shrink-0 shadow-2xs whitespace-nowrap"
           title="Download sample fake credit card bills from Google Drive for practice"
         >
           <FolderDown className="w-3.5 h-3.5 text-amber-700" />
@@ -92,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={onNavigateSettings}
-          className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border whitespace-nowrap shrink-0 transition-colors ${
+          className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border whitespace-nowrap shrink-0 transition-colors ${
             isSupabaseConnected && dbHealthy
               ? 'bg-emerald-50/80 text-emerald-700 border-emerald-200/80'
               : isSupabaseConnected && !dbHealthy
@@ -110,17 +188,17 @@ export const Header: React.FC<HeaderProps> = ({
           {isSupabaseConnected && dbHealthy ? (
             <>
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Live DB</span>
+              <span className="hidden xl:inline">Live DB</span>
             </>
           ) : isSupabaseConnected && !dbHealthy ? (
             <>
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-              <span>DB Setup Alert</span>
+              <span className="hidden xl:inline">DB Setup</span>
             </>
           ) : (
             <>
               <Database className="w-3.5 h-3.5 text-slate-400" />
-              <span>Memory Only</span>
+              <span className="hidden xl:inline">Memory</span>
             </>
           )}
         </button>

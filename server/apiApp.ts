@@ -21,7 +21,22 @@ import {
   sendWhatsAppMedia,
   buildWhatsAppClickToChatUrl,
 } from './whatsappService.ts';
-import type { WhatsAppSettings, WhatsAppMetrics } from '../src/types/index.ts';
+import type { WhatsAppSettings, WhatsAppMetrics, PaymentAllocation, BillingMonthRecord } from '../src/types/index.ts';
+import {
+  toPaise,
+  fromPaise,
+  isValidStatementMonth,
+  extractBillingDayFromText,
+  getCardBillingDay,
+  deriveManualTxBillingMonth,
+  computeTransactionSettlements,
+  suggestBillingMonthFromStatement,
+  formatBillingMonth,
+  buildImportFingerprint,
+  parseDateToIso,
+  getCurrentBillingMonth,
+  shiftBillingMonth,
+} from '../src/services/billingCycle.ts';
 
 dns.setDefaultResultOrder('ipv4first');
 
@@ -80,12 +95,23 @@ interface AdminAuthRecord {
   lastTotpStep: number;
 }
 
+interface ReconciliationSnapshot {
+  id: string;
+  created_at: string;
+  created_by: string;
+  billChanges: Array<{ id: string; previous_statement_month: string | null; next_statement_month: string }>;
+  txChanges: Array<{ id: string; previous_statement_month: string | null; next_statement_month: string }>;
+}
+
 interface MemoryStore {
   cards: any[];
   people: any[];
   bills: any[];
   transactions: any[];
   paymentRequests: any[];
+  paymentAllocations: PaymentAllocation[];
+  billingMonths: BillingMonthRecord[];
+  reconciliationSnapshots: ReconciliationSnapshot[];
   loginLogs: any[];
   notificationLogs: any[];
   tokens: StoredToken[];
@@ -95,6 +121,7 @@ interface MemoryStore {
     upi_id: string;
     upi_name: string;
     admin_email: string;
+    owner_person_id?: string | null;
     whatsapp?: WhatsAppSettings;
   };
   whatsappEvents: Set<string>;
@@ -127,6 +154,9 @@ const memoryStore: MemoryStore = {
   bills: [],
   transactions: [],
   paymentRequests: [],
+  paymentAllocations: [],
+  billingMonths: [],
+  reconciliationSnapshots: [],
   loginLogs: [],
   notificationLogs: [],
   tokens: [],
@@ -136,6 +166,7 @@ const memoryStore: MemoryStore = {
     upi_id: '',
     upi_name: 'SplitBills Admin',
     admin_email: process.env.ADMIN_EMAIL || '',
+    owner_person_id: null,
     whatsapp: getDefaultWhatsAppSettings(),
   },
   whatsappEvents: new Set<string>(),
@@ -804,6 +835,107 @@ async function upsertPeopleSafe(sb: SupabaseClient, rows: Record<string, any>[])
   }
   return { error };
 }
+
+async function upsertCardsSafe(sb: SupabaseClient, rows: Record<string, any>[]) {
+  const { error } = await sb.from('cards').upsert(rows);
+  if (!error) return { error: null };
+  if (isSchemaCacheColumnOrTableError(error)) {
+    const legacyRows = rows.map((r) => {
+      const { billing_day: _bd, ...rest } = r;
+      return rest;
+    });
+    return await sb.from('cards').upsert(legacyRows);
+  }
+  return { error };
+}
+
+async function upsertBillsSafe(sb: SupabaseClient, rows: Record<string, any>[]) {
+  const { error } = await sb.from('uploaded_bills').upsert(rows);
+  if (!error) return { error: null };
+  if (isSchemaCacheColumnOrTableError(error)) {
+    const legacyRows = rows.map((r) => {
+      const {
+        billing_cycle_start: _cs,
+        billing_cycle_end: _ce,
+        statement_date: _sd,
+        payment_due_date: _pd,
+        statement_payable_amount: _spa,
+        import_fingerprint: _fp,
+        ...rest
+      } = r;
+      return rest;
+    });
+    return await sb.from('uploaded_bills').upsert(legacyRows);
+  }
+  return { error };
+}
+
+async function insertPaymentRequestSafe(sb: SupabaseClient, row: Record<string, any>) {
+  const { error } = await sb.from('payment_requests').insert([row]);
+  if (!error) return { error: null };
+  if (isSchemaCacheColumnOrTableError(error)) {
+    const { payment_date: _pd, is_partial: _ip, ...legacyRow } = row;
+    return await sb.from('payment_requests').insert([legacyRow]);
+  }
+  return { error };
+}
+
+async function insertPaymentAllocationsSafe(sb: SupabaseClient, rows: PaymentAllocation[]) {
+  if (!rows.length) return { error: null, schemaMissing: false };
+  const { error } = await sb.from('payment_allocations').insert(rows);
+  if (!error) return { error: null, schemaMissing: false };
+  if (isSchemaCacheColumnOrTableError(error)) {
+    console.warn('payment_allocations table not yet migrated in Supabase; keeping in-memory until SQL migration is applied.');
+    return { error: null, schemaMissing: true };
+  }
+  return { error, schemaMissing: false };
+}
+
+async function upsertBillingMonthSafe(sb: SupabaseClient, row: BillingMonthRecord) {
+  const { error } = await sb.from('billing_months').upsert([row], { onConflict: 'statement_month' });
+  if (!error) return { error: null, schemaMissing: false };
+  if (isSchemaCacheColumnOrTableError(error)) {
+    console.warn('billing_months table not yet migrated in Supabase; keeping in-memory until SQL migration is applied.');
+    return { error: null, schemaMissing: true };
+  }
+  return { error, schemaMissing: false };
+}
+
+const settlementLocks = new Map<string, Promise<unknown>>();
+async function withSettlementLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = settlementLocks.get(key) || Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  settlementLocks.set(key, prev.then(() => next, () => next));
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (settlementLocks.get(key) === next) {
+      settlementLocks.delete(key);
+    }
+  }
+}
+
+function allocatePaiseAcrossTxs(
+  txs: Array<{ id: string; statement_month?: string | null; card_id?: string | null; remainingPaise: number }>,
+  requestedPaise: number
+): Array<{ tx: typeof txs[number]; allocatePaise: number }> {
+  const result: Array<{ tx: typeof txs[number]; allocatePaise: number }> = [];
+  let left = Math.max(0, requestedPaise);
+  for (const tx of txs) {
+    if (left <= 0) break;
+    if (tx.remainingPaise <= 0) continue;
+    const take = Math.min(left, tx.remainingPaise);
+    result.push({ tx, allocatePaise: take });
+    left -= take;
+  }
+  return result;
+}
+
 
 
 function signSessionToken(payload: Omit<AuthPayload, 'sid' | 'iat' | 'exp'>, ttlSeconds = 43200): string {
@@ -1787,6 +1919,8 @@ async function loadStateFromDbOrMemory() {
       bills: memoryStore.bills,
       transactions: memoryStore.transactions,
       paymentRequests: memoryStore.paymentRequests,
+      paymentAllocations: memoryStore.paymentAllocations,
+      billingMonths: memoryStore.billingMonths,
       loginLogs: memoryStore.loginLogs,
       notificationLogs: memoryStore.notificationLogs,
       settings: memoryStore.settings,
@@ -1805,6 +1939,8 @@ async function loadStateFromDbOrMemory() {
       bills: memoryStore.bills,
       transactions: memoryStore.transactions,
       paymentRequests: memoryStore.paymentRequests,
+      paymentAllocations: memoryStore.paymentAllocations,
+      billingMonths: memoryStore.billingMonths,
       loginLogs: memoryStore.loginLogs,
       notificationLogs: memoryStore.notificationLogs,
       settings: memoryStore.settings,
@@ -1819,18 +1955,31 @@ async function loadStateFromDbOrMemory() {
   const sb = status.client;
   const dbErrors: string[] = [];
   try {
-    const [cardsRes, peopleRes, billsRes, txRes, assignRes, reqRes, loginRes, notifRes, settingsRes] =
-      await Promise.all([
-        sb.from('cards').select('*').order('created_at', { ascending: true }),
-        sb.from('people').select('*').order('name', { ascending: true }),
-        sb.from('uploaded_bills').select('*').order('uploaded_at', { ascending: false }),
-        sb.from('transactions').select('*').order('date', { ascending: false }),
-        sb.from('transaction_assignments').select('transaction_id, person_id'),
-        sb.from('payment_requests').select('*').order('created_at', { ascending: false }),
-        sb.from('login_logs').select('*').order('created_at', { ascending: false }).limit(100),
-        sb.from('notifications_log').select('*').order('created_at', { ascending: false }).limit(150),
-        sb.from('app_settings').select('key, value'),
-      ]);
+    const [
+      cardsRes,
+      peopleRes,
+      billsRes,
+      txRes,
+      assignRes,
+      reqRes,
+      loginRes,
+      notifRes,
+      settingsRes,
+      allocRes,
+      bmRes,
+    ] = await Promise.all([
+      sb.from('cards').select('*').order('created_at', { ascending: true }),
+      sb.from('people').select('*').order('name', { ascending: true }),
+      sb.from('uploaded_bills').select('*').order('uploaded_at', { ascending: false }),
+      sb.from('transactions').select('*').order('date', { ascending: false }),
+      sb.from('transaction_assignments').select('transaction_id, person_id'),
+      sb.from('payment_requests').select('*').order('created_at', { ascending: false }),
+      sb.from('login_logs').select('*').order('created_at', { ascending: false }).limit(100),
+      sb.from('notifications_log').select('*').order('created_at', { ascending: false }).limit(150),
+      sb.from('app_settings').select('key, value'),
+      sb.from('payment_allocations').select('*').order('created_at', { ascending: false }),
+      sb.from('billing_months').select('*').order('statement_month', { ascending: false }),
+    ]);
 
     const rawErrors = [
       cardsRes.error && `cards: ${cardsRes.error.message}`,
@@ -1842,6 +1991,12 @@ async function loadStateFromDbOrMemory() {
       loginRes.error && `login_logs: ${loginRes.error.message}`,
       notifRes.error && `notifications_log: ${notifRes.error.message}`,
       settingsRes.error && `app_settings: ${settingsRes.error.message}`,
+      allocRes.error && !isSchemaCacheColumnOrTableError(allocRes.error)
+        ? `payment_allocations: ${allocRes.error.message}`
+        : null,
+      bmRes.error && !isSchemaCacheColumnOrTableError(bmRes.error)
+        ? `billing_months: ${bmRes.error.message}`
+        : null,
     ].filter(Boolean) as string[];
 
     if (rawErrors.some((msg) => isNetworkTransportError(msg))) {
@@ -1851,7 +2006,21 @@ async function loadStateFromDbOrMemory() {
       dbErrors.push(...rawErrors);
     }
 
-    const cards = !cardsRes.error ? cardsRes.data || [] : memoryStore.cards;
+    const prevCardById = new Map<string, any>(memoryStore.cards.map((c: any) => [c.id, c]));
+    const cards = !cardsRes.error
+      ? (cardsRes.data || []).map((c: any) => {
+          const prev = prevCardById.get(c.id);
+          const billingDay =
+            typeof c.billing_day === 'number' && c.billing_day >= 1 && c.billing_day <= 31
+              ? c.billing_day
+              : prev?.billing_day ?? extractBillingDayFromText(c.statement_date) ?? null;
+          return {
+            ...c,
+            billing_day: billingDay || undefined,
+          };
+        })
+      : memoryStore.cards;
+
     const prevPersonById = new Map<string, any>(memoryStore.people.map((p: any) => [p.id, p]));
     const people = !peopleRes.error
       ? (peopleRes.data || []).map((p: any) => {
@@ -1864,14 +2033,37 @@ async function loadStateFromDbOrMemory() {
           };
         })
       : memoryStore.people;
+
+    const prevBillById = new Map<string, any>(memoryStore.bills.map((b: any) => [b.id, b]));
     const bills = !billsRes.error
-      ? (billsRes.data || []).map((b: any) => ({
-          ...b,
-          total_debits: Number(b.total_debits || 0),
-          transaction_count: Number(b.transaction_count || 0),
-          statement_month: b.statement_month || deriveStatementMonthServer(undefined, b.uploaded_at),
-        }))
+      ? (billsRes.data || []).map((b: any) => {
+          const prev = prevBillById.get(b.id);
+          return {
+            ...b,
+            total_debits: Number(b.total_debits || 0),
+            transaction_count: Number(b.transaction_count || 0),
+            statement_month: isValidStatementMonth(b.statement_month)
+              ? b.statement_month
+              : prev?.statement_month || deriveStatementMonthServer(undefined, b.uploaded_at),
+            billing_cycle_start: b.billing_cycle_start ?? prev?.billing_cycle_start ?? undefined,
+            billing_cycle_end: b.billing_cycle_end ?? prev?.billing_cycle_end ?? undefined,
+            statement_date: b.statement_date ?? prev?.statement_date ?? undefined,
+            payment_due_date: b.payment_due_date ?? prev?.payment_due_date ?? undefined,
+            statement_payable_amount:
+              b.statement_payable_amount !== null && b.statement_payable_amount !== undefined
+                ? Number(b.statement_payable_amount)
+                : prev?.statement_payable_amount ?? undefined,
+            import_fingerprint: b.import_fingerprint ?? prev?.import_fingerprint ?? undefined,
+          };
+        })
       : memoryStore.bills;
+
+    const billMonthMap = new Map<string, string>();
+    for (const b of bills) {
+      if (b.id && isValidStatementMonth(b.statement_month)) {
+        billMonthMap.set(b.id, b.statement_month);
+      }
+    }
 
     const peopleMap = new Map<string, string>(people.map((p: any) => [p.id, p.name]));
     const assignMap = new Map<string, string>(
@@ -1881,10 +2073,17 @@ async function loadStateFromDbOrMemory() {
     const transactions = !txRes.error
       ? (txRes.data || []).map((t: any) => {
           const pid = assignMap.get(t.id) || t.cost_to_person_id || null;
+          // Core rule: imported transactions MUST inherit their parent bill's statement_month.
+          // Never independently derive an imported transaction's billing month from t.date.
+          const parentMonth = t.bill_id ? billMonthMap.get(t.bill_id) : undefined;
+          const resolvedMonth =
+            parentMonth ||
+            (isValidStatementMonth(t.statement_month) ? t.statement_month : undefined) ||
+            deriveStatementMonthServer(undefined, t.created_at);
           return {
             ...t,
             amount: Number(t.amount),
-            statement_month: t.statement_month || deriveStatementMonthServer(t.date, t.created_at),
+            statement_month: resolvedMonth,
             cost_to_person_id: pid,
             cost_to_person_name: pid ? peopleMap.get(pid) || null : null,
             payment_status: t.payment_status || 'pending',
@@ -1907,6 +2106,12 @@ async function loadStateFromDbOrMemory() {
             general.value.admin_email !== undefined
               ? String(general.value.admin_email)
               : settings.admin_email,
+          owner_person_id:
+            general.value.owner_person_id !== undefined
+              ? general.value.owner_person_id
+                ? String(general.value.owner_person_id)
+                : null
+              : settings.owner_person_id ?? null,
           whatsapp: general.value.whatsapp
             ? { ...getDefaultWhatsAppSettings(), ...general.value.whatsapp }
             : settings.whatsapp || getDefaultWhatsAppSettings(),
@@ -1933,6 +2138,22 @@ async function loadStateFromDbOrMemory() {
     }
 
     const paymentRequests = !reqRes.error ? reqRes.data || [] : memoryStore.paymentRequests;
+    const paymentAllocations: PaymentAllocation[] =
+      !allocRes.error && Array.isArray(allocRes.data)
+        ? allocRes.data.map((a: any) => ({
+            id: String(a.id),
+            payment_request_id: String(a.payment_request_id),
+            transaction_id: String(a.transaction_id),
+            person_id: String(a.person_id || ''),
+            statement_month: String(a.statement_month || ''),
+            amount: Number(a.amount ?? a.allocated_amount ?? 0),
+            allocation_type: (a.allocation_type || a.entry_type) === 'reversal' ? 'reversal' : 'payment',
+            created_at: String(a.created_at || new Date().toISOString()),
+          }))
+        : memoryStore.paymentAllocations;
+    const billingMonths: BillingMonthRecord[] =
+      !bmRes.error && Array.isArray(bmRes.data) ? bmRes.data : memoryStore.billingMonths;
+
     const loginLogs = !loginRes.error ? loginRes.data || [] : memoryStore.loginLogs;
     const prevNotifById = new Map<string, any>(memoryStore.notificationLogs.map((n: any) => [n.id, n]));
     const notificationLogs = !notifRes.error
@@ -1955,6 +2176,8 @@ async function loadStateFromDbOrMemory() {
     memoryStore.bills = bills;
     memoryStore.transactions = transactions;
     memoryStore.paymentRequests = paymentRequests;
+    memoryStore.paymentAllocations = paymentAllocations;
+    memoryStore.billingMonths = billingMonths;
     memoryStore.loginLogs = loginLogs;
     memoryStore.notificationLogs = notificationLogs;
     memoryStore.settings = settings;
@@ -1965,6 +2188,8 @@ async function loadStateFromDbOrMemory() {
       bills,
       transactions,
       paymentRequests,
+      paymentAllocations,
+      billingMonths,
       loginLogs,
       notificationLogs,
       settings,
@@ -1983,6 +2208,8 @@ async function loadStateFromDbOrMemory() {
       bills: memoryStore.bills,
       transactions: memoryStore.transactions,
       paymentRequests: memoryStore.paymentRequests,
+      paymentAllocations: memoryStore.paymentAllocations,
+      billingMonths: memoryStore.billingMonths,
       loginLogs: memoryStore.loginLogs,
       notificationLogs: memoryStore.notificationLogs,
       settings: memoryStore.settings,
@@ -2587,13 +2814,18 @@ export function createApiApp() {
      ADMIN LIVE DATABASE READ / WRITE ENDPOINTS
   ========================================================= */
   app.get('/api/admin/workspace', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
-    const state = await loadStateFromDbOrMemory();
-    res.json(state);
+    try {
+      const state = await loadStateFromDbOrMemory();
+      res.json(state);
+    } catch (err: any) {
+      console.error('GET /api/admin/workspace error:', err);
+      res.status(500).json({ error: err?.message || 'Failed to load workspace state.' });
+    }
   });
 
   app.post('/api/admin/cards', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     try {
-      const { id, issuer, card_name, network, bill_due_date, statement_date, last_4_digits } = req.body || {};
+      const { id, issuer, card_name, network, bill_due_date, statement_date, billing_day, last_4_digits } = req.body || {};
       if (!issuer || !card_name || !network || !bill_due_date || !statement_date) {
         res.status(400).json({ error: 'All required card fields must be filled.' });
         return;
@@ -2602,6 +2834,17 @@ export function createApiApp() {
       if (cleanLast4 && !/^\d{4}$/.test(cleanLast4)) {
         res.status(400).json({ error: 'Last 4 digits must be exactly 4 numerical digits.' });
         return;
+      }
+      let resolvedBillingDay: number | null = null;
+      if (billing_day !== undefined && billing_day !== null && billing_day !== '') {
+        const parsedDay = Number(billing_day);
+        if (!Number.isInteger(parsedDay) || parsedDay < 1 || parsedDay > 31) {
+          res.status(400).json({ error: 'Billing cycle day must be a whole number between 1 and 31.' });
+          return;
+        }
+        resolvedBillingDay = parsedDay;
+      } else {
+        resolvedBillingDay = extractBillingDayFromText(String(statement_date));
       }
 
       const state = await loadStateFromDbOrMemory();
@@ -2629,6 +2872,7 @@ export function createApiApp() {
         network: String(network).trim(),
         bill_due_date: String(bill_due_date).trim(),
         statement_date: String(statement_date).trim(),
+        billing_day: resolvedBillingDay,
         last_4_digits: cleanLast4 || null,
         created_at: isEditing && existing?.created_at ? existing.created_at : now,
         updated_at: now,
@@ -2636,7 +2880,7 @@ export function createApiApp() {
 
       const sb = await getReadySupabaseOrThrow();
       if (sb) {
-        const { error } = await sb.from('cards').upsert([record]);
+        const { error } = await upsertCardsSafe(sb, [record]);
         assertDbOk(error, 'cards upsert');
       }
 
@@ -2647,6 +2891,7 @@ export function createApiApp() {
       res.json({
         card: {
           ...record,
+          billing_day: record.billing_day || undefined,
           last_4_digits: record.last_4_digits || undefined,
         },
       });
@@ -2778,6 +3023,10 @@ export function createApiApp() {
         res.status(400).json({ error: 'Card ID, card name, and file name are required.' });
         return;
       }
+      if (bill.statement_month && !isValidStatementMonth(String(bill.statement_month))) {
+        res.status(400).json({ error: 'Billing month must use YYYY-MM format (e.g. 2026-11).' });
+        return;
+      }
       const billId = bill.id ? toValidUuid(String(bill.id)) : crypto.randomUUID();
       const uploadedAt = bill.uploaded_at || new Date().toISOString();
       const record = {
@@ -2787,7 +3036,18 @@ export function createApiApp() {
         file_name: String(bill.file_name),
         file_size: bill.file_size ? Number(bill.file_size) : null,
         storage_path: bill.storage_path ? String(bill.storage_path) : null,
-        statement_month: bill.statement_month || deriveStatementMonthServer(undefined, uploadedAt),
+        statement_month: isValidStatementMonth(bill.statement_month)
+          ? bill.statement_month
+          : deriveStatementMonthServer(undefined, uploadedAt),
+        billing_cycle_start: bill.billing_cycle_start ? String(bill.billing_cycle_start) : null,
+        billing_cycle_end: bill.billing_cycle_end ? String(bill.billing_cycle_end) : null,
+        statement_date: bill.statement_date ? String(bill.statement_date) : null,
+        payment_due_date: bill.payment_due_date ? String(bill.payment_due_date) : null,
+        statement_payable_amount:
+          bill.statement_payable_amount !== undefined && bill.statement_payable_amount !== null && bill.statement_payable_amount !== ''
+            ? Number(bill.statement_payable_amount)
+            : null,
+        import_fingerprint: bill.import_fingerprint ? String(bill.import_fingerprint) : null,
         total_debits: Number(bill.total_debits || 0),
         transaction_count: Number(bill.transaction_count || 0),
         uploaded_at: uploadedAt,
@@ -2795,7 +3055,7 @@ export function createApiApp() {
 
       const sb = await getReadySupabaseOrThrow();
       if (sb) {
-        const { error } = await sb.from('uploaded_bills').upsert([record]);
+        const { error } = await upsertBillsSafe(sb, [record]);
         assertDbOk(error, 'uploaded_bills upsert');
       }
 
@@ -2806,9 +3066,252 @@ export function createApiApp() {
     }
   });
 
+  // Atomic statement + transactions import (forces every tx to inherit parent bill's statement_month)
+  app.post('/api/admin/bills/import', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { bill, transactions, forceDuplicate } = req.body || {};
+      if (!bill || !bill.card_id || !bill.card_name || !bill.file_name) {
+        res.status(400).json({ error: 'Bill card_id, card_name, and file_name are required.' });
+        return;
+      }
+      if (!isValidStatementMonth(String(bill.statement_month || ''))) {
+        res.status(400).json({ error: 'A valid Billing Month (YYYY-MM) is required before saving a statement.' });
+        return;
+      }
+      if (!Array.isArray(transactions) || transactions.length === 0) {
+        res.status(400).json({ error: 'At least one transaction is required to import a statement.' });
+        return;
+      }
+
+      const state = await loadStateFromDbOrMemory();
+      const cardUuid = toValidUuid(String(bill.card_id));
+      const cleanMonth = String(bill.statement_month);
+      const billId = bill.id ? toValidUuid(String(bill.id)) : crypto.randomUUID();
+      const alreadyExists = state.bills.some((b: any) => b.id === billId);
+      const fingerprint =
+        bill.import_fingerprint ||
+        buildImportFingerprint({
+          cardId: cardUuid,
+          statementMonth: cleanMonth,
+          fileName: String(bill.file_name || 'statement.pdf'),
+          fileSize: Number(bill.file_size || 0),
+          billingCycleStart: bill.billing_cycle_start || null,
+          billingCycleEnd: bill.billing_cycle_end || null,
+          totalDebits: fromPaise(transactions.reduce((acc: number, t: any) => acc + toPaise(t.amount), 0)),
+          txCount: transactions.length,
+        });
+
+      if (!forceDuplicate && !alreadyExists) {
+        const dupBill = state.bills.find(
+          (b: any) => b.card_id === cardUuid && b.import_fingerprint && b.import_fingerprint === fingerprint
+        );
+        if (dupBill) {
+          res.status(409).json({
+            error: `Duplicate statement detected: "${dupBill.file_name}" was already imported for ${formatBillingMonth(dupBill.statement_month)}.`,
+            duplicateBillId: dupBill.id,
+            duplicateFileName: dupBill.file_name,
+            duplicateMonth: dupBill.statement_month,
+          });
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const totalDebits = fromPaise(
+        transactions.reduce((acc: number, t: any) => acc + toPaise(t.amount), 0)
+      );
+
+      const billRecord = {
+        id: billId,
+        card_id: cardUuid,
+        card_name: String(bill.card_name),
+        file_name: String(bill.file_name),
+        file_size: bill.file_size ? Number(bill.file_size) : null,
+        storage_path: bill.storage_path ? String(bill.storage_path) : null,
+        statement_month: cleanMonth,
+        billing_cycle_start: bill.billing_cycle_start ? String(bill.billing_cycle_start) : null,
+        billing_cycle_end: bill.billing_cycle_end ? String(bill.billing_cycle_end) : null,
+        statement_date: bill.statement_date ? String(bill.statement_date) : null,
+        payment_due_date: bill.payment_due_date ? String(bill.payment_due_date) : null,
+        statement_payable_amount:
+          bill.statement_payable_amount !== undefined && bill.statement_payable_amount !== null && bill.statement_payable_amount !== ''
+            ? Number(bill.statement_payable_amount)
+            : null,
+        import_fingerprint: fingerprint,
+        total_debits: totalDebits,
+        transaction_count: transactions.length,
+        uploaded_at: bill.uploaded_at || now,
+      };
+
+      const txRecords = transactions.map((t: any) => ({
+        id: t.id ? toValidUuid(String(t.id)) : crypto.randomUUID(),
+        bill_id: billId,
+        card_id: cardUuid,
+        card_name: String(t.card_name || bill.card_name),
+        date: String(t.date || ''),
+        // Core invariant: every imported transaction inherits its parent bill's statement_month.
+        statement_month: cleanMonth,
+        description: String(t.description || ''),
+        amount: fromPaise(toPaise(t.amount)),
+        payment_status: 'pending',
+        payment_request_id: null,
+        paid_at: null,
+        created_at: t.created_at || now,
+      }));
+
+      const sb = await getReadySupabaseOrThrow();
+      let billInsertedInDb = false;
+      if (sb) {
+        const { error: billErr } = await upsertBillsSafe(sb, [billRecord]);
+        assertDbOk(billErr, 'uploaded_bills atomic upsert');
+        billInsertedInDb = !alreadyExists;
+
+        const { error: txErr } = await sb.from('transactions').upsert(txRecords);
+        if (txErr) {
+          if (billInsertedInDb) {
+            await sb.from('uploaded_bills').delete().eq('id', billId);
+          }
+          assertDbOk(txErr, 'transactions atomic upsert (bill rolled back)');
+        }
+
+        const assignMap = new Map<string, { transaction_id: string; person_id: string; assigned_at: string }>();
+        transactions.forEach((t: any, idx: number) => {
+          if (t.cost_to_person_id) {
+            const txId = txRecords[idx].id;
+            assignMap.set(txId, {
+              transaction_id: txId,
+              person_id: toValidUuid(String(t.cost_to_person_id)),
+              assigned_at: now,
+            });
+          }
+        });
+        const assignments = Array.from(assignMap.values());
+        if (assignments.length > 0) {
+          const { error: assignErr } = await sb
+            .from('transaction_assignments')
+            .upsert(assignments, { onConflict: 'transaction_id' });
+          if (assignErr) {
+            // Rollback bill & txs to preserve atomicity
+            await sb.from('transactions').delete().eq('bill_id', billId);
+            if (billInsertedInDb) {
+              await sb.from('uploaded_bills').delete().eq('id', billId);
+            }
+            assertDbOk(assignErr, 'transaction_assignments atomic upsert (rolled back)');
+          }
+        }
+      }
+
+      memoryStore.bills = [billRecord, ...memoryStore.bills.filter((b) => b.id !== billId)];
+      const existingTxMap = new Map(memoryStore.transactions.map((t: any) => [t.id, t]));
+      txRecords.forEach((rec: any, idx: number) => {
+        const raw = transactions[idx];
+        existingTxMap.set(rec.id, {
+          ...rec,
+          cost_to_person_id: raw.cost_to_person_id ? toValidUuid(String(raw.cost_to_person_id)) : null,
+          cost_to_person_name: raw.cost_to_person_name || null,
+        });
+      });
+      memoryStore.transactions = Array.from(existingTxMap.values());
+
+      res.json({
+        ok: true,
+        bill: billRecord,
+        transactions: txRecords.map((rec: any, idx: number) => ({
+          ...rec,
+          cost_to_person_id: transactions[idx].cost_to_person_id
+            ? toValidUuid(String(transactions[idx].cost_to_person_id))
+            : null,
+          cost_to_person_name: transactions[idx].cost_to_person_name || null,
+        })),
+      });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Atomic statement import failed.' });
+    }
+  });
+
+  // Admin original statement PDF download (strictly scoped by bill_id)
+  app.get('/api/admin/bills/:billId/download', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const billId = toValidUuid(String(req.params.billId || ''));
+    const state = await loadStateFromDbOrMemory();
+    const bill = state.bills.find((b: any) => b.id === billId);
+    if (!bill) {
+      res.status(404).json({ error: 'Statement bill not found.' });
+      return;
+    }
+
+    const cached = memoryStore.pdfFiles.get(bill.id);
+    if (cached) {
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${cached.fileName.replace(/"/g, '')}"`
+      );
+      res.send(cached.buffer);
+      return;
+    }
+
+    const sbStatus = await checkSupabaseReachability();
+    const sb = sbStatus.reachable ? sbStatus.client : null;
+    if (sb && bill.storage_path) {
+      try {
+        const bucket = memoryStore.supabaseConfig.storageBucket || 'credit-card-bills';
+        const { data, error } = await sb.storage.from(bucket).download(bill.storage_path);
+        if (!error && data) {
+          const arrayBuf = await data.arrayBuffer();
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${String(bill.file_name || 'statement.pdf').replace(/"/g, '')}"`
+          );
+          res.send(Buffer.from(arrayBuf));
+          return;
+        }
+      } catch (err) {
+        console.warn('Admin Supabase storage download notice:', err);
+      }
+    }
+
+    const card = state.cards.find((c: any) => c.id === bill.card_id);
+    // Strict bill_id filtering — never mix other bills from the same card/month
+    const strictBillTxs = state.transactions.filter((t: any) => t.bill_id === bill.id);
+    res.json({
+      fallbackGenerate: true,
+      bill,
+      card,
+      transactions: strictBillTxs,
+    });
+  });
+
   app.delete('/api/admin/bills/:id', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     try {
       const billId = toValidUuid(String(req.params.id || ''));
+      const confirmWithPayments =
+        req.body?.confirmWithPayments === true || req.query?.confirmWithPayments === 'true';
+
+      const state = await loadStateFromDbOrMemory();
+      const billTxs = state.transactions.filter((t: any) => t.bill_id === billId);
+      const billTxIds = new Set(billTxs.map((t: any) => t.id));
+      const settlementMap = computeTransactionSettlements(
+        billTxs,
+        state.paymentRequests,
+        state.paymentAllocations
+      );
+      const settledCount = billTxs.filter(
+        (t: any) => (settlementMap.get(t.id)?.settledPaise || 0) > 0 || t.payment_status === 'paid'
+      ).length;
+      const pendingApprovalCount = billTxs.filter(
+        (t: any) => t.payment_status === 'pending_approval'
+      ).length;
+
+      if ((settledCount > 0 || pendingApprovalCount > 0) && !confirmWithPayments) {
+        res.status(409).json({
+          error: `This statement has ${settledCount} settled and ${pendingApprovalCount} pending-approval transaction(s). Pass explicit confirmation to delete.`,
+          settledCount,
+          pendingApprovalCount,
+        });
+        return;
+      }
+
       const sb = await getReadySupabaseOrThrow();
       if (sb) {
         const { error } = await sb.from('uploaded_bills').delete().eq('id', billId);
@@ -2816,7 +3319,10 @@ export function createApiApp() {
       }
       memoryStore.bills = memoryStore.bills.filter((b) => b.id !== billId);
       memoryStore.transactions = memoryStore.transactions.filter((t) => t.bill_id !== billId);
-      res.json({ ok: true });
+      memoryStore.paymentAllocations = memoryStore.paymentAllocations.filter(
+        (a) => !billTxIds.has(a.transaction_id)
+      );
+      res.json({ ok: true, deletedTxCount: billTxs.length });
     } catch (err: any) {
       res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to delete bill record.' });
     }
@@ -2876,27 +3382,55 @@ export function createApiApp() {
       }
 
       const state = await loadStateFromDbOrMemory();
-      const validBillIds = new Set(state.bills.map((b: any) => toValidUuid(b.id)));
+      const billMap = new Map<string, any>(state.bills.map((b: any) => [toValidUuid(b.id), b]));
+      const cardMap = new Map<string, any>(state.cards.map((c: any) => [toValidUuid(c.id), c]));
       const now = new Date().toISOString();
 
-      const txRecords = transactions.map((t: any) => {
+      const txRecords: any[] = [];
+      for (const t of transactions) {
+        const cardUuid = toValidUuid(String(t.card_id));
         const billUuid = t.bill_id ? toValidUuid(String(t.bill_id)) : null;
-        return {
+
+        let resolvedMonth: string;
+        if (billUuid) {
+          const parentBill = billMap.get(billUuid);
+          if (!parentBill) {
+            res.status(400).json({ error: `Referenced bill_id (${billUuid}) does not exist.` });
+            return;
+          }
+          if (t.statement_month && isValidStatementMonth(t.statement_month) && t.statement_month !== parentBill.statement_month) {
+            res.status(400).json({
+              error: `Transaction month (${t.statement_month}) conflicts with parent statement month (${parentBill.statement_month}).`,
+            });
+            return;
+          }
+          resolvedMonth = parentBill.statement_month;
+        } else {
+          // Manual transaction without parent statement
+          if (t.statement_month && isValidStatementMonth(t.statement_month)) {
+            resolvedMonth = t.statement_month;
+          } else {
+            const card = cardMap.get(cardUuid);
+            const manualDerived = deriveManualTxBillingMonth(t.date, card);
+            resolvedMonth = manualDerived || getCurrentBillingMonth();
+          }
+        }
+
+        txRecords.push({
           id: t.id ? toValidUuid(String(t.id)) : crypto.randomUUID(),
-          bill_id: billUuid && validBillIds.has(billUuid) ? billUuid : null,
-          card_id: toValidUuid(String(t.card_id)),
+          bill_id: billUuid,
+          card_id: cardUuid,
           card_name: String(t.card_name || ''),
           date: String(t.date || ''),
-          statement_month:
-            t.statement_month || deriveStatementMonthServer(t.date, t.created_at || now),
+          statement_month: resolvedMonth,
           description: String(t.description || ''),
-          amount: Number(t.amount || 0),
+          amount: fromPaise(toPaise(t.amount)),
           payment_status: t.payment_status || 'pending',
           payment_request_id: t.payment_request_id ? toValidUuid(String(t.payment_request_id)) : null,
           paid_at: t.paid_at || null,
           created_at: t.created_at || now,
-        };
-      });
+        });
+      }
 
       const sb = await getReadySupabaseOrThrow();
       if (sb) {
@@ -3000,33 +3534,109 @@ export function createApiApp() {
     }
   });
 
-  app.post('/api/admin/transactions/clear', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
+  app.post('/api/admin/transactions/clear', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     try {
+      const { scope, statementMonth, billId, confirmWithPayments, confirmText } = req.body || {};
+      if (scope !== 'month' && scope !== 'bill' && scope !== 'all') {
+        res.status(400).json({
+          error: 'Global unrestricted clear is disabled. Specify scope: "month", "bill", or "all" with explicit confirmation.',
+        });
+        return;
+      }
+
+      const state = await loadStateFromDbOrMemory();
+      let targetTxs: any[] = [];
+      let targetBillIds = new Set<string>();
+
+      if (scope === 'month') {
+        if (!isValidStatementMonth(String(statementMonth || ''))) {
+          res.status(400).json({ error: 'Valid statementMonth (YYYY-MM) is required for month-scoped deletion.' });
+          return;
+        }
+        const mBills = state.bills.filter((b: any) => b.statement_month === statementMonth);
+        targetBillIds = new Set(mBills.map((b: any) => b.id));
+        targetTxs = state.transactions.filter(
+          (t: any) => t.statement_month === statementMonth || (t.bill_id && targetBillIds.has(t.bill_id))
+        );
+      } else if (scope === 'bill') {
+        const cleanBillId = billId ? toValidUuid(String(billId)) : '';
+        if (!cleanBillId || !state.bills.some((b: any) => b.id === cleanBillId)) {
+          res.status(404).json({ error: 'Target statement bill not found.' });
+          return;
+        }
+        targetBillIds = new Set([cleanBillId]);
+        targetTxs = state.transactions.filter((t: any) => t.bill_id === cleanBillId);
+      } else if (scope === 'all') {
+        if (confirmText !== 'DELETE ALL HISTORY') {
+          res.status(400).json({
+            error: 'To clear all historical records, confirmText must exactly match "DELETE ALL HISTORY".',
+          });
+          return;
+        }
+        targetBillIds = new Set(state.bills.map((b: any) => b.id));
+        targetTxs = [...state.transactions];
+      }
+
+      const settlementMap = computeTransactionSettlements(
+        targetTxs,
+        state.paymentRequests,
+        state.paymentAllocations
+      );
+      const settledCount = targetTxs.filter(
+        (t: any) => (settlementMap.get(t.id)?.settledPaise || 0) > 0 || t.payment_status === 'paid'
+      ).length;
+      if (settledCount > 0 && !confirmWithPayments) {
+        res.status(409).json({
+          error: `Selected scope contains ${settledCount} settled/paid transaction(s). Confirm explicitly to delete.`,
+          settledCount,
+          affectedTxCount: targetTxs.length,
+          affectedBillCount: targetBillIds.size,
+        });
+        return;
+      }
+
+      const targetTxIds = targetTxs.map((t: any) => t.id);
+      const targetTxIdSet = new Set(targetTxIds);
+      const billIdList = Array.from(targetBillIds);
+
       const sb = await getReadySupabaseOrThrow();
       if (sb) {
-        const { error: e1 } = await sb
-          .from('transaction_assignments')
-          .delete()
-          .neq('id', '00000000-0000-0000-0000-000000000000');
-        assertDbOk(e1, 'transaction_assignments clear');
+        if (targetTxIds.length > 0) {
+          const { error: e1 } = await sb
+            .from('transaction_assignments')
+            .delete()
+            .in('transaction_id', targetTxIds);
+          assertDbOk(e1, 'transaction_assignments scoped clear');
 
-        const { error: e2 } = await sb
-          .from('transactions')
-          .delete()
-          .neq('id', '00000000-0000-0000-0000-000000000000');
-        assertDbOk(e2, 'transactions clear');
-
-        const { error: e3 } = await sb
-          .from('uploaded_bills')
-          .delete()
-          .neq('id', '00000000-0000-0000-0000-000000000000');
-        assertDbOk(e3, 'uploaded_bills clear');
+          const { error: e2 } = await sb
+            .from('transactions')
+            .delete()
+            .in('id', targetTxIds);
+          assertDbOk(e2, 'transactions scoped clear');
+        }
+        if (billIdList.length > 0) {
+          const { error: e3 } = await sb
+            .from('uploaded_bills')
+            .delete()
+            .in('id', billIdList);
+          assertDbOk(e3, 'uploaded_bills scoped clear');
+        }
       }
-      memoryStore.transactions = [];
-      memoryStore.bills = [];
-      res.json({ ok: true });
+
+      memoryStore.transactions = memoryStore.transactions.filter((t) => !targetTxIdSet.has(t.id));
+      memoryStore.bills = memoryStore.bills.filter((b) => !targetBillIds.has(b.id));
+      memoryStore.paymentAllocations = memoryStore.paymentAllocations.filter(
+        (a) => !targetTxIdSet.has(a.transaction_id)
+      );
+
+      res.json({
+        ok: true,
+        scope,
+        deletedTxCount: targetTxIds.length,
+        deletedBillCount: billIdList.length,
+      });
     } catch (err: any) {
-      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to clear transactions in database.' });
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to clear scoped transactions.' });
     }
   });
 
@@ -3071,22 +3681,39 @@ export function createApiApp() {
       }
 
       let validBillIds = new Set<string>();
+      const importedBillMonths = new Map<string, string>();
       if (Array.isArray(bills) && bills.length > 0) {
-        const billRows = bills.map((b: any) => ({
-          id: toValidUuid(b.id),
-          card_id: toValidUuid(b.card_id),
-          card_name: String(b.card_name || ''),
-          file_name: String(b.file_name || 'statement.pdf'),
-          file_size: b.file_size || null,
-          storage_path: b.storage_path || null,
-          statement_month: b.statement_month || deriveStatementMonthServer(undefined, b.uploaded_at || now),
-          total_debits: Number(b.total_debits || 0),
-          transaction_count: Number(b.transaction_count || 0),
-          uploaded_at: b.uploaded_at || now,
-        }));
+        const billRows = bills.map((b: any) => {
+          const id = toValidUuid(b.id);
+          const sm = isValidStatementMonth(b.statement_month)
+            ? b.statement_month
+            : deriveStatementMonthServer(undefined, b.uploaded_at || now);
+          importedBillMonths.set(id, sm);
+          return {
+            id,
+            card_id: toValidUuid(b.card_id),
+            card_name: String(b.card_name || ''),
+            file_name: String(b.file_name || 'statement.pdf'),
+            file_size: b.file_size || null,
+            storage_path: b.storage_path || null,
+            statement_month: sm,
+            billing_cycle_start: b.billing_cycle_start || null,
+            billing_cycle_end: b.billing_cycle_end || null,
+            statement_date: b.statement_date || null,
+            payment_due_date: b.payment_due_date || null,
+            statement_payable_amount:
+              b.statement_payable_amount !== undefined && b.statement_payable_amount !== null
+                ? Number(b.statement_payable_amount)
+                : null,
+            import_fingerprint: b.import_fingerprint || null,
+            total_debits: Number(b.total_debits || 0),
+            transaction_count: Number(b.transaction_count || 0),
+            uploaded_at: b.uploaded_at || now,
+          };
+        });
         validBillIds = new Set(billRows.map((b: any) => b.id));
         if (sb) {
-          const { error } = await sb.from('uploaded_bills').upsert(billRows);
+          const { error } = await upsertBillsSafe(sb, billRows);
           assertDbOk(error, 'import uploaded_bills');
         }
         memoryStore.bills = billRows;
@@ -3095,15 +3722,21 @@ export function createApiApp() {
       if (Array.isArray(transactions) && transactions.length > 0) {
         const txRows = transactions.map((t: any) => {
           const bId = t.bill_id ? toValidUuid(t.bill_id) : null;
+          const validBId = bId && validBillIds.has(bId) ? bId : null;
+          const inheritedMonth = validBId ? importedBillMonths.get(validBId) : undefined;
           return {
             id: toValidUuid(t.id),
-            bill_id: bId && validBillIds.has(bId) ? bId : null,
+            bill_id: validBId,
             card_id: toValidUuid(t.card_id),
             card_name: String(t.card_name || ''),
             date: String(t.date || ''),
-            statement_month: t.statement_month || deriveStatementMonthServer(t.date, t.created_at || now),
+            statement_month:
+              inheritedMonth ||
+              (isValidStatementMonth(t.statement_month)
+                ? t.statement_month
+                : deriveStatementMonthServer(undefined, t.created_at || now)),
             description: String(t.description || ''),
-            amount: Number(t.amount || 0),
+            amount: fromPaise(toPaise(t.amount)),
             payment_status: t.payment_status || 'pending',
             payment_request_id: t.payment_request_id ? toValidUuid(t.payment_request_id) : null,
             paid_at: t.paid_at || null,
@@ -3144,6 +3777,8 @@ export function createApiApp() {
           upi_id: String(settings.upi_id || '').trim(),
           upi_name: String(settings.upi_name || '').trim() || 'SplitBills Admin',
           admin_email: String(settings.admin_email || '').trim().toLowerCase(),
+          owner_person_id: settings.owner_person_id ? toValidUuid(String(settings.owner_person_id)) : null,
+          whatsapp: settings.whatsapp || memoryStore.settings.whatsapp,
         };
         if (sb) {
           const { error } = await sb.from('app_settings').upsert([
@@ -3165,7 +3800,7 @@ export function createApiApp() {
 
   app.post('/api/admin/settings', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     try {
-      const { upi_id, upi_name, admin_email, whatsapp } = req.body || {};
+      const { upi_id, upi_name, admin_email, owner_person_id, whatsapp } = req.body || {};
       const cleanAdminEmail = String(admin_email || '').trim().toLowerCase();
       if (cleanAdminEmail && !isValidEmail(cleanAdminEmail)) {
         res.status(400).json({ error: 'Please enter a valid Admin email address.' });
@@ -3177,6 +3812,12 @@ export function createApiApp() {
         upi_id: String(upi_id || '').trim(),
         upi_name: String(upi_name || '').trim() || 'SplitBills Admin',
         admin_email: cleanAdminEmail,
+        owner_person_id:
+          owner_person_id !== undefined
+            ? owner_person_id
+              ? toValidUuid(String(owner_person_id))
+              : null
+            : memoryStore.settings.owner_person_id ?? null,
         whatsapp: whatsapp
           ? {
               enabled: Boolean(whatsapp.enabled),
@@ -3209,6 +3850,284 @@ export function createApiApp() {
       res.json({ ok: true, settings: memoryStore.settings });
     } catch (err: any) {
       res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to save settings to database.' });
+    }
+  });
+
+  /* =========================================================
+     BILLING MONTH LIFECYCLE & HISTORICAL RECONCILIATION
+  ========================================================= */
+  app.post('/api/admin/billing-months/status', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { statementMonth, status, notes } = req.body || {};
+      if (!isValidStatementMonth(String(statementMonth || ''))) {
+        res.status(400).json({ error: 'Valid statementMonth (YYYY-MM) is required.' });
+        return;
+      }
+      if (status !== 'open' && status !== 'archived') {
+        res.status(400).json({ error: 'Status must be "open" or "archived".' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const existing = memoryStore.billingMonths.find((bm) => bm.statement_month === statementMonth);
+      const record: BillingMonthRecord = {
+        statement_month: statementMonth,
+        status,
+        archived_at: status === 'archived' ? now : null,
+        notes: notes !== undefined ? (notes ? String(notes).trim() : null) : existing?.notes ?? null,
+        updated_at: now,
+      };
+
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        const { error } = await upsertBillingMonthSafe(sb, record);
+        assertDbOk(error, 'billing_months status upsert');
+      }
+
+      memoryStore.billingMonths = [
+        record,
+        ...memoryStore.billingMonths.filter((bm) => bm.statement_month !== statementMonth),
+      ];
+      res.json({ ok: true, billingMonth: record });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to update billing month status.' });
+    }
+  });
+
+  app.get('/api/admin/reconciliation/preview', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
+    try {
+      const state = await loadStateFromDbOrMemory();
+      const cardMap = new Map<string, any>(state.cards.map((c: any) => [c.id, c]));
+      const settlementMap = computeTransactionSettlements(
+        state.transactions,
+        state.paymentRequests,
+        state.paymentAllocations
+      );
+
+      const items = state.bills.map((bill: any) => {
+        const card = cardMap.get(bill.card_id);
+        const billTxs = state.transactions.filter((t: any) => t.bill_id === bill.id);
+        const suggestion = suggestBillingMonthFromStatement({
+          periodStart: bill.billing_cycle_start,
+          periodEnd: bill.billing_cycle_end,
+          statementDate: bill.statement_date,
+          card,
+        });
+
+        const driftedTxs = billTxs.filter((t: any) => t.statement_month !== (suggestion.suggestedMonth || bill.statement_month));
+        const hasSettledImpact = billTxs.some(
+          (t: any) =>
+            (settlementMap.get(t.id)?.settledPaise || 0) > 0 ||
+            t.payment_status === 'paid' ||
+            t.payment_status === 'pending_approval'
+        );
+        const billAmountPaise = billTxs.reduce((acc: number, t: any) => acc + toPaise(t.amount), 0);
+        const currentMonth = bill.statement_month || '';
+        const suggestedMonth = suggestion.suggestedMonth;
+        const needsUpdate = Boolean(
+          suggestedMonth && (suggestedMonth !== currentMonth || billTxs.some((t: any) => t.statement_month !== suggestedMonth))
+        );
+
+        return {
+          billId: bill.id,
+          cardId: bill.card_id,
+          cardName: bill.card_name,
+          fileName: bill.file_name,
+          currentStatementMonth: currentMonth,
+          suggestedStatementMonth: suggestedMonth,
+          confidence: suggestion.confidence,
+          reason: suggestion.reason,
+          cycleStart: bill.billing_cycle_start || suggestion.billingCycleStart,
+          cycleEnd: bill.billing_cycle_end || suggestion.billingCycleEnd,
+          affectedTxCount: billTxs.length,
+          driftedTxCount: driftedTxs.length,
+          totalAmount: fromPaise(billAmountPaise),
+          hasSettledImpact,
+          ambiguous: suggestion.confidence === 'low' || !suggestion.suggestedMonth,
+          needsUpdate,
+        };
+      });
+
+      const orphanTxs = state.transactions.filter((t: any) => !t.bill_id);
+      const lastSnapshot = memoryStore.reconciliationSnapshots[0] || null;
+
+      res.json({
+        items,
+        orphanTxCount: orphanTxs.length,
+        summary: {
+          totalBills: items.length,
+          needsUpdateCount: items.filter((i) => i.needsUpdate).length,
+          ambiguousCount: items.filter((i) => i.ambiguous).length,
+          settledImpactCount: items.filter((i) => i.needsUpdate && i.hasSettledImpact).length,
+        },
+        lastSnapshot: lastSnapshot
+          ? {
+              id: lastSnapshot.id,
+              created_at: lastSnapshot.created_at,
+              billChangeCount: lastSnapshot.billChanges.length,
+              txChangeCount: lastSnapshot.txChanges.length,
+            }
+          : null,
+      });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to build reconciliation preview.' });
+    }
+  });
+
+  app.post('/api/admin/reconciliation/apply', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { decisions } = req.body || {};
+      if (!Array.isArray(decisions) || decisions.length === 0) {
+        res.status(400).json({ error: 'Provide at least one reconciliation decision.' });
+        return;
+      }
+
+      const state = await loadStateFromDbOrMemory();
+      const billChanges: ReconciliationSnapshot['billChanges'] = [];
+      const txChanges: ReconciliationSnapshot['txChanges'] = [];
+
+      const sb = await getReadySupabaseOrThrow();
+      const billMap = new Map<string, any>(state.bills.map((b: any) => [b.id, b]));
+
+      for (const dec of decisions) {
+        const billId = toValidUuid(String(dec.billId || ''));
+        const nextMonth = String(dec.targetMonth || '');
+        if (!isValidStatementMonth(nextMonth)) {
+          res.status(400).json({ error: `Invalid targetMonth "${nextMonth}" for bill ${billId}.` });
+          return;
+        }
+        const bill = billMap.get(billId);
+        if (!bill) continue;
+
+        if (bill.statement_month !== nextMonth) {
+          billChanges.push({
+            id: billId,
+            previous_statement_month: bill.statement_month || null,
+            next_statement_month: nextMonth,
+          });
+        }
+        const billTxs = state.transactions.filter((t: any) => t.bill_id === billId);
+        for (const tx of billTxs) {
+          if (tx.statement_month !== nextMonth) {
+            txChanges.push({
+              id: tx.id,
+              previous_statement_month: tx.statement_month || null,
+              next_statement_month: nextMonth,
+            });
+          }
+        }
+      }
+
+      if (billChanges.length === 0 && txChanges.length === 0) {
+        res.json({ ok: true, updatedBills: 0, updatedTransactions: 0, snapshotId: null });
+        return;
+      }
+
+      const snapshot: ReconciliationSnapshot = {
+        id: crypto.randomUUID(),
+        created_at: new Date().toISOString(),
+        created_by: req.auth?.email || 'Admin',
+        billChanges,
+        txChanges,
+      };
+
+      // Apply DB updates (preserving IDs, assignments, amounts, dates, and payment history!)
+      if (sb) {
+        for (const bc of billChanges) {
+          const { error } = await sb
+            .from('uploaded_bills')
+            .update({ statement_month: bc.next_statement_month })
+            .eq('id', bc.id);
+          assertDbOk(error, 'reconciliation bill update');
+        }
+        for (const tc of txChanges) {
+          const { error } = await sb
+            .from('transactions')
+            .update({ statement_month: tc.next_statement_month })
+            .eq('id', tc.id);
+          assertDbOk(error, 'reconciliation tx update');
+        }
+      }
+
+      const billChangeMap = new Map(billChanges.map((c) => [c.id, c.next_statement_month]));
+      const txChangeMap = new Map(txChanges.map((c) => [c.id, c.next_statement_month]));
+
+      memoryStore.bills = memoryStore.bills.map((b) =>
+        billChangeMap.has(b.id) ? { ...b, statement_month: billChangeMap.get(b.id) } : b
+      );
+      memoryStore.transactions = memoryStore.transactions.map((t) =>
+        txChangeMap.has(t.id) ? { ...t, statement_month: txChangeMap.get(t.id) } : t
+      );
+      memoryStore.reconciliationSnapshots = [snapshot, ...memoryStore.reconciliationSnapshots].slice(0, 10);
+
+      res.json({
+        ok: true,
+        snapshotId: snapshot.id,
+        updatedBills: billChanges.length,
+        updatedTransactions: txChanges.length,
+      });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to apply reconciliation.' });
+    }
+  });
+
+  app.post('/api/admin/reconciliation/rollback', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const { snapshotId } = req.body || {};
+      const snapshot = snapshotId
+        ? memoryStore.reconciliationSnapshots.find((s) => s.id === snapshotId)
+        : memoryStore.reconciliationSnapshots[0];
+      if (!snapshot) {
+        res.status(404).json({ error: 'No reconciliation rollback snapshot found.' });
+        return;
+      }
+
+      const sb = await getReadySupabaseOrThrow();
+      if (sb) {
+        for (const bc of snapshot.billChanges) {
+          if (bc.previous_statement_month) {
+            const { error } = await sb
+              .from('uploaded_bills')
+              .update({ statement_month: bc.previous_statement_month })
+              .eq('id', bc.id);
+            assertDbOk(error, 'reconciliation bill rollback');
+          }
+        }
+        for (const tc of snapshot.txChanges) {
+          if (tc.previous_statement_month) {
+            const { error } = await sb
+              .from('transactions')
+              .update({ statement_month: tc.previous_statement_month })
+              .eq('id', tc.id);
+            assertDbOk(error, 'reconciliation tx rollback');
+          }
+        }
+      }
+
+      const billRevert = new Map(snapshot.billChanges.map((c) => [c.id, c.previous_statement_month]));
+      const txRevert = new Map(snapshot.txChanges.map((c) => [c.id, c.previous_statement_month]));
+
+      memoryStore.bills = memoryStore.bills.map((b) =>
+        billRevert.has(b.id) && billRevert.get(b.id)
+          ? { ...b, statement_month: billRevert.get(b.id) }
+          : b
+      );
+      memoryStore.transactions = memoryStore.transactions.map((t) =>
+        txRevert.has(t.id) && txRevert.get(t.id)
+          ? { ...t, statement_month: txRevert.get(t.id) }
+          : t
+      );
+      memoryStore.reconciliationSnapshots = memoryStore.reconciliationSnapshots.filter(
+        (s) => s.id !== snapshot.id
+      );
+
+      res.json({
+        ok: true,
+        revertedBills: snapshot.billChanges.length,
+        revertedTransactions: snapshot.txChanges.length,
+      });
+    } catch (err: any) {
+      res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to rollback reconciliation.' });
     }
   });
 
@@ -4007,6 +4926,7 @@ export function createApiApp() {
   ========================================================= */
   app.get('/api/portal/me', requireUserAuth, async (req: AuthedRequest, res: Response) => {
     const personId = req.auth!.personId!;
+    const requestedMonth = typeof req.query?.month === 'string' ? req.query.month : '';
     const state = await loadStateFromDbOrMemory();
 
     const person = state.people.find((p: any) => p.id === personId) || {
@@ -4017,13 +4937,29 @@ export function createApiApp() {
 
     const userTransactions = state.transactions.filter((t: any) => t.cost_to_person_id === personId);
     const userCardIds = new Set(userTransactions.map((t: any) => t.card_id));
+    // Strict bill authorization: only expose statements that actually contain transactions for this user
     const userBillIds = new Set(userTransactions.map((t: any) => t.bill_id).filter(Boolean));
 
     const userCards = state.cards.filter((c: any) => userCardIds.has(c.id));
-    const userBills = state.bills.filter(
-      (b: any) => userBillIds.has(b.id) || userCardIds.has(b.card_id)
-    );
+    const userBills = state.bills.filter((b: any) => userBillIds.has(b.id));
     const userPaymentRequests = state.paymentRequests.filter((r: any) => r.person_id === personId);
+    const userPaymentAllocations = state.paymentAllocations.filter((a: any) => a.person_id === personId);
+
+    const settlements = computeTransactionSettlements(
+      userTransactions,
+      userPaymentRequests,
+      userPaymentAllocations
+    );
+    let previousOutstanding = 0;
+    if (isValidStatementMonth(requestedMonth)) {
+      let prevPaise = 0;
+      for (const tx of userTransactions) {
+        if (tx.statement_month && tx.statement_month < requestedMonth) {
+          prevPaise += settlements.get(tx.id)?.outstandingPaise || 0;
+        }
+      }
+      previousOutstanding = fromPaise(prevPaise);
+    }
 
     res.json({
       person,
@@ -4031,6 +4967,9 @@ export function createApiApp() {
       cards: userCards,
       bills: userBills,
       paymentRequests: userPaymentRequests,
+      paymentAllocations: userPaymentAllocations,
+      billingMonths: state.billingMonths,
+      previousOutstanding,
       upiConfig: {
         upi_id: state.settings.upi_id,
         upi_name: state.settings.upi_name,
@@ -4042,134 +4981,185 @@ export function createApiApp() {
 
   app.post('/api/portal/mark-paid', requireUserAuth, async (req: AuthedRequest, res: Response) => {
     const personId = req.auth!.personId!;
-    const { scope, cardId, statementMonth, utrReference, note } = req.body || {};
+    const { scope, cardId, statementMonth, amount, paymentDate, utrReference, note } = req.body || {};
 
-    const state = await loadStateFromDbOrMemory();
-    const person = state.people.find((p: any) => p.id === personId);
-    const personName = person?.name || req.auth!.name || 'User';
-    const personEmail = person?.email || req.auth!.email || '';
-
-    const eligibleTxs = state.transactions.filter((t: any) => {
-      if (t.cost_to_person_id !== personId) return false;
-      const st = t.payment_status || 'pending';
-      if (st !== 'pending' && st !== 'rejected') return false;
-      if (scope === 'card') {
-        if (!cardId || t.card_id !== cardId) return false;
-        if (statementMonth && t.statement_month !== statementMonth) return false;
-      }
-      return true;
-    });
-
-    if (eligibleTxs.length === 0) {
-      res.status(400).json({ error: 'No pending transactions found for the selected payment scope.' });
+    if (statementMonth && !isValidStatementMonth(String(statementMonth))) {
+      res.status(400).json({ error: 'Invalid billing month format. Expected YYYY-MM.' });
       return;
     }
 
-    const totalAmount = Math.round(
-      eligibleTxs.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0) * 100
-    ) / 100;
+    await withSettlementLock(`person:${personId}`, async () => {
+      const state = await loadStateFromDbOrMemory();
+      const person = state.people.find((p: any) => p.id === personId);
+      const personName = person?.name || req.auth!.name || 'User';
+      const personEmail = person?.email || req.auth!.email || '';
 
-    const card = cardId ? state.cards.find((c: any) => c.id === cardId) : null;
-    const cardDisplay = card
-      ? `${card.issuer} ${card.card_name}`
-      : eligibleTxs[0]?.card_name || 'All Pending Cards';
+      const userTxs = state.transactions.filter((t: any) => t.cost_to_person_id === personId);
+      const settlementMap = computeTransactionSettlements(
+        userTxs,
+        state.paymentRequests,
+        state.paymentAllocations
+      );
 
-    const requestId = crypto.randomUUID();
-    const txIds = eligibleTxs.map((t: any) => t.id);
+      const eligibleTxs = userTxs.filter((t: any) => {
+        const detail = settlementMap.get(t.id);
+        if (!detail || detail.outstandingPaise <= 0) return false;
+        const st = t.payment_status || 'pending';
+        if (st === 'pending_approval' || st === 'paid') return false;
+        // Strict month isolation across BOTH card and all-cards scopes
+        if (statementMonth && t.statement_month !== statementMonth) return false;
+        if (scope === 'card') {
+          if (!cardId || t.card_id !== cardId) return false;
+        }
+        return true;
+      });
 
-    const paymentReq = {
-      id: requestId,
-      person_id: personId,
-      person_name: personName,
-      person_email: personEmail,
-      scope: scope === 'card' ? 'card' : 'all',
-      card_id: scope === 'card' ? cardId : null,
-      card_name: scope === 'card' ? cardDisplay : 'All Pending Cards',
-      statement_month: statementMonth || null,
-      amount: totalAmount,
-      transaction_ids: txIds,
-      utr_reference: utrReference ? String(utrReference).trim() : null,
-      note: note ? String(note).trim() : null,
-      status: 'pending_approval',
-      created_at: new Date().toISOString(),
-    };
-
-    // Update memoryStore transactions & paymentRequests
-    const txIdSet = new Set(txIds);
-    memoryStore.transactions = memoryStore.transactions.map((t: any) =>
-      txIdSet.has(t.id)
-        ? { ...t, payment_status: 'pending_approval', payment_request_id: requestId }
-        : t
-    );
-    memoryStore.paymentRequests = [paymentReq, ...memoryStore.paymentRequests];
-
-    const sbMut = await resolveSupabaseForMutation(res);
-    if (!sbMut.ok) return;
-    const sb = sbMut.sb;
-    if (sb) {
-      const { error: reqErr } = await sb.from('payment_requests').insert([paymentReq]);
-      if (reqErr) {
-        res.status(500).json({ error: `Failed to save payment request to database: ${reqErr.message}` });
+      if (eligibleTxs.length === 0) {
+        res.status(400).json({ error: 'No pending balance found for the selected card/billing month.' });
         return;
       }
-      const { error: txErr } = await sb
-        .from('transactions')
-        .update({ payment_status: 'pending_approval', payment_request_id: requestId })
-        .in('id', txIds);
-      if (txErr) {
-        res.status(500).json({ error: `Failed to update transaction status in database: ${txErr.message}` });
-        return;
+
+      const maxPaise = eligibleTxs.reduce(
+        (sum: number, t: any) => sum + (settlementMap.get(t.id)?.outstandingPaise || 0),
+        0
+      );
+      let requestedPaise = maxPaise;
+      let isPartial = false;
+
+      if (amount !== undefined && amount !== null && amount !== '') {
+        requestedPaise = toPaise(amount);
+        if (requestedPaise <= 0) {
+          res.status(400).json({ error: 'Payment amount must be greater than ₹0.00.' });
+          return;
+        }
+        if (requestedPaise > maxPaise) {
+          res.status(400).json({
+            error: `Payment amount (${formatInr(fromPaise(requestedPaise))}) exceeds remaining balance (${formatInr(fromPaise(maxPaise))}) for this billing month.`,
+          });
+          return;
+        }
+        isPartial = requestedPaise < maxPaise;
       }
-    }
 
-    // Alert Admin via Email (Resend)
-    const adminEmail = (state.settings.admin_email || process.env.ADMIN_EMAIL || '').trim();
-    const origin = resolveAppOrigin(req);
-    const alertDetails: Array<{ label: string; value: string }> = [
-      { label: 'Member', value: `${personName} (${personEmail || 'No email'})` },
-      { label: 'Scope', value: paymentReq.card_name || 'All Cards' },
-    ];
-    if (paymentReq.utr_reference) {
-      alertDetails.push({ label: 'UTR / Ref', value: paymentReq.utr_reference });
-    }
-    if (paymentReq.note) {
-      alertDetails.push({ label: 'Note', value: paymentReq.note });
-    }
+      const totalAmount = fromPaise(requestedPaise);
+      const card = cardId ? state.cards.find((c: any) => c.id === cardId) : null;
+      const cardDisplay = card
+        ? `${card.issuer} ${card.card_name}`
+        : scope === 'card'
+          ? eligibleTxs[0]?.card_name || 'Selected Card'
+          : 'All Pending Cards';
 
-    const alertLog = await sendAndLogEmail({
-      type: 'payment_marked_alert',
-      recipientEmail: adminEmail,
-      recipientName: 'SplitBills Admin',
-      subject: `Payment Alert: ${personName} marked ${formatInr(totalAmount)} as Paid`,
-      html: renderCardEmailHtml({
-        origin,
-        title: 'Payment Marked as Paid',
-        recipientName: 'Admin',
-        introHtml: `<strong>${escapeHtml(personName)}</strong> (${escapeHtml(personEmail)}) marked their payment as paid and is awaiting your approval.`,
-        highlightBox: {
-          label: 'Amount Marked as Paid',
-          value: formatInr(totalAmount),
-          details: alertDetails,
-        },
-        ctaUrl: origin,
-        ctaLabel: 'Review in SplitBills Admin Alerts',
-        noticeText: 'Open SplitBills Admin Alerts to verify the UTR/reference and approve or return this payment request.',
-      }),
-      plainMessage: `${personName} marked ${formatInr(totalAmount)} (${paymentReq.card_name}) as Paid. Ref: ${paymentReq.utr_reference || 'N/A'}`,
-      relatedPersonId: personId,
-      relatedRequestId: requestId,
-    });
+      const requestId = crypto.randomUUID();
+      const txIds = eligibleTxs.map((t: any) => t.id);
+      const cleanPaymentDate =
+        parseDateToIso(typeof paymentDate === 'string' ? paymentDate : null) ||
+        new Date().toISOString().slice(0, 10);
 
-    res.json({
-      paymentRequest: paymentReq,
-      alertLog,
-      updatedCount: txIds.length,
+      const resolvedMonth = statementMonth
+        ? String(statementMonth)
+        : (() => {
+            const months = new Set(eligibleTxs.map((t: any) => t.statement_month).filter(Boolean));
+            return months.size === 1 ? Array.from(months)[0] : null;
+          })();
+
+      const paymentReq = {
+        id: requestId,
+        person_id: personId,
+        person_name: personName,
+        person_email: personEmail,
+        scope: scope === 'card' ? 'card' : 'all',
+        card_id: scope === 'card' ? cardId : null,
+        card_name: scope === 'card' ? cardDisplay : 'All Pending Cards',
+        statement_month: resolvedMonth,
+        amount: totalAmount,
+        transaction_ids: txIds,
+        payment_date: cleanPaymentDate,
+        is_partial: isPartial,
+        utr_reference: utrReference ? String(utrReference).trim() : null,
+        note: note ? String(note).trim() : null,
+        status: 'pending_approval',
+        created_at: new Date().toISOString(),
+      };
+
+      const sbMut = await resolveSupabaseForMutation(res);
+      if (!sbMut.ok) return;
+      const sb = sbMut.sb;
+      if (sb) {
+        const { error: reqErr } = await insertPaymentRequestSafe(sb, paymentReq);
+        if (reqErr) {
+          res.status(500).json({ error: `Failed to save payment request to database: ${reqErr.message}` });
+          return;
+        }
+        const { error: txErr } = await sb
+          .from('transactions')
+          .update({ payment_status: 'pending_approval', payment_request_id: requestId })
+          .in('id', txIds);
+        if (txErr) {
+          res.status(500).json({ error: `Failed to update transaction status in database: ${txErr.message}` });
+          return;
+        }
+      }
+
+      const txIdSet = new Set(txIds);
+      memoryStore.transactions = memoryStore.transactions.map((t: any) =>
+        txIdSet.has(t.id)
+          ? { ...t, payment_status: 'pending_approval', payment_request_id: requestId }
+          : t
+      );
+      memoryStore.paymentRequests = [paymentReq, ...memoryStore.paymentRequests];
+
+      const adminEmail = (state.settings.admin_email || process.env.ADMIN_EMAIL || '').trim();
+      const origin = resolveAppOrigin(req);
+      const alertDetails: Array<{ label: string; value: string }> = [
+        { label: 'Member', value: `${personName} (${personEmail || 'No email'})` },
+        { label: 'Scope', value: `${paymentReq.card_name || 'All Cards'}${isPartial ? ' (Partial)' : ''}` },
+      ];
+      if (resolvedMonth) {
+        alertDetails.push({ label: 'Billing Month', value: formatBillingMonth(resolvedMonth) });
+      }
+      alertDetails.push({ label: 'Payment Date', value: cleanPaymentDate });
+      if (paymentReq.utr_reference) {
+        alertDetails.push({ label: 'UTR / Ref', value: paymentReq.utr_reference });
+      }
+      if (paymentReq.note) {
+        alertDetails.push({ label: 'Note', value: paymentReq.note });
+      }
+
+      const alertLog = await sendAndLogEmail({
+        type: 'payment_marked_alert',
+        recipientEmail: adminEmail,
+        recipientName: 'SplitBills Admin',
+        subject: `Payment Alert: ${personName} marked ${formatInr(totalAmount)}${resolvedMonth ? ` for ${formatBillingMonth(resolvedMonth)}` : ''} as Paid`,
+        html: renderCardEmailHtml({
+          origin,
+          title: isPartial ? 'Partial Payment Marked as Paid' : 'Payment Marked as Paid',
+          recipientName: 'Admin',
+          introHtml: `<strong>${escapeHtml(personName)}</strong> (${escapeHtml(personEmail)}) marked a ${isPartial ? 'partial ' : ''}payment as paid and is awaiting your approval.`,
+          highlightBox: {
+            label: 'Amount Marked as Paid',
+            value: formatInr(totalAmount),
+            details: alertDetails,
+          },
+          ctaUrl: origin,
+          ctaLabel: 'Review in SplitBills Admin Alerts',
+          noticeText: 'Open SplitBills Admin Alerts to verify the UTR/reference and approve or return this payment request.',
+        }),
+        plainMessage: `${personName} marked ${formatInr(totalAmount)} (${paymentReq.card_name}${resolvedMonth ? `, ${formatBillingMonth(resolvedMonth)}` : ''}) as Paid. Ref: ${paymentReq.utr_reference || 'N/A'}`,
+        relatedPersonId: personId,
+        relatedRequestId: requestId,
+      });
+
+      res.json({
+        paymentRequest: paymentReq,
+        alertLog,
+        updatedCount: txIds.length,
+      });
     });
   });
 
   app.get('/api/portal/statement/:billId', requireUserAuth, async (req: AuthedRequest, res: Response) => {
     const personId = req.auth!.personId!;
-    const billId = String(req.params.billId || '');
+    const billId = toValidUuid(String(req.params.billId || ''));
     const state = await loadStateFromDbOrMemory();
 
     const bill = state.bills.find((b: any) => b.id === billId);
@@ -4178,11 +5168,9 @@ export function createApiApp() {
       return;
     }
 
-    // Verify user is actually part of this bill or card
+    // Strict authorization: user must actually have a transaction in THIS exact bill
     const userHasPart = state.transactions.some(
-      (t: any) =>
-        t.cost_to_person_id === personId &&
-        (t.bill_id === bill.id || t.card_id === bill.card_id)
+      (t: any) => t.cost_to_person_id === personId && t.bill_id === bill.id
     );
     if (!userHasPart) {
       res.status(403).json({ error: 'You are not authorized to download this card statement.' });
@@ -4223,24 +5211,19 @@ export function createApiApp() {
       }
     }
 
-    // 3. Fallback JSON payload so client can generate a Full Card Statement PDF for this card/month
+    // 3. Fallback JSON strictly scoped to THIS bill_id (never mix unrelated bills from same card/month)
     const card = state.cards.find((c: any) => c.id === bill.card_id);
-    const fullCardTxs = state.transactions.filter(
-      (t: any) =>
-        t.bill_id === bill.id ||
-        (t.card_id === bill.card_id &&
-          (!bill.statement_month || t.statement_month === bill.statement_month))
-    );
+    const strictBillTxs = state.transactions.filter((t: any) => t.bill_id === bill.id);
     res.json({
       fallbackGenerate: true,
       bill,
       card,
-      transactions: fullCardTxs,
+      transactions: strictBillTxs,
     });
   });
 
   /* =========================================================
-     ADMIN ACTIVITY, ALERTS, APPROVE / REJECT / DIRECT PAID
+     ADMIN ACTIVITY, ALERTS, APPROVE / REJECT / PARTIAL SETTLE
   ========================================================= */
   app.get('/api/admin/activity', requireAdminAuth, async (_req: AuthedRequest, res: Response) => {
     const state = await loadStateFromDbOrMemory();
@@ -4248,6 +5231,7 @@ export function createApiApp() {
       loginLogs: state.loginLogs,
       notificationLogs: state.notificationLogs,
       paymentRequests: state.paymentRequests,
+      paymentAllocations: state.paymentAllocations,
       settings: state.settings,
     });
   });
@@ -4266,224 +5250,435 @@ export function createApiApp() {
 
   app.post('/api/admin/payment-requests/:id/approve', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     const reqId = String(req.params.id || '');
-    const state = await loadStateFromDbOrMemory();
-    const target = state.paymentRequests.find((r: any) => r.id === reqId);
-    if (!target) {
-      res.status(404).json({ error: 'Payment request not found.' });
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const txIds = Array.isArray(target.transaction_ids) ? target.transaction_ids : [];
-    const txIdSet = new Set(txIds);
-
-    memoryStore.paymentRequests = memoryStore.paymentRequests.map((r: any) =>
-      r.id === reqId ? { ...r, status: 'approved', resolved_at: now, resolved_by: 'Admin' } : r
-    );
-    memoryStore.transactions = memoryStore.transactions.map((t: any) =>
-      txIdSet.has(t.id) || t.payment_request_id === reqId
-        ? { ...t, payment_status: 'paid', paid_at: now, payment_request_id: reqId }
-        : t
-    );
-
-    const sbMut = await resolveSupabaseForMutation(res);
-    if (!sbMut.ok) return;
-    const sb = sbMut.sb;
-    if (sb) {
-      const { error: reqErr } = await sb
-        .from('payment_requests')
-        .update({ status: 'approved', resolved_at: now, resolved_by: 'Admin' })
-        .eq('id', reqId);
-      if (reqErr) {
-        res.status(500).json({ error: `Failed to approve payment request in database: ${reqErr.message}` });
+    await withSettlementLock(`request:${reqId}`, async () => {
+      const state = await loadStateFromDbOrMemory();
+      const target = state.paymentRequests.find((r: any) => r.id === reqId);
+      if (!target) {
+        res.status(404).json({ error: 'Payment request not found.' });
         return;
       }
-      if (txIds.length > 0) {
-        const { error: txErr } = await sb
-          .from('transactions')
-          .update({ payment_status: 'paid', paid_at: now, payment_request_id: reqId })
-          .in('id', txIds);
-        if (txErr) {
-          res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
-          return;
+      if (target.status !== 'pending_approval') {
+        res.status(409).json({
+          error: `Payment request has already been ${target.status}. Duplicate approval blocked.`,
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const paymentDate =
+        parseDateToIso(target.payment_date || req.body?.paymentDate) || now.slice(0, 10);
+      const txIds = Array.isArray(target.transaction_ids) ? target.transaction_ids : [];
+      const txIdSet = new Set(txIds);
+
+      const candidateTxs = state.transactions.filter(
+        (t: any) => txIdSet.has(t.id) && (!target.statement_month || t.statement_month === target.statement_month)
+      );
+      const settlementMap = computeTransactionSettlements(
+        candidateTxs,
+        state.paymentRequests.filter((r: any) => r.id !== reqId),
+        state.paymentAllocations
+      );
+      const allocatable = candidateTxs.map((t: any) => ({
+        id: t.id,
+        statement_month: t.statement_month,
+        card_id: t.card_id,
+        remainingPaise: settlementMap.get(t.id)?.outstandingPaise || 0,
+      }));
+      const totalRemainingPaise = allocatable.reduce((acc, t) => acc + t.remainingPaise, 0);
+      const requestedPaise = toPaise(target.amount);
+      if (requestedPaise > totalRemainingPaise + 1) {
+        res.status(409).json({
+          error: `Requested amount (${formatInr(fromPaise(requestedPaise))}) exceeds remaining unsettled balance (${formatInr(fromPaise(totalRemainingPaise))}). Overpayment blocked.`,
+        });
+        return;
+      }
+
+      const plan = allocatePaiseAcrossTxs(allocatable, Math.min(requestedPaise, totalRemainingPaise));
+      const newAllocations: PaymentAllocation[] = plan.map(({ tx, allocatePaise }) => ({
+        id: crypto.randomUUID(),
+        payment_request_id: reqId,
+        transaction_id: tx.id,
+        person_id: String(target.person_id),
+        statement_month: String(tx.statement_month || target.statement_month || getCurrentBillingMonth()),
+        amount: fromPaise(allocatePaise),
+        allocation_type: 'payment',
+        created_at: now,
+      }));
+
+      const fullySettledIds: string[] = [];
+      const partiallySettledIds: string[] = [];
+      for (const { tx, allocatePaise } of plan) {
+        if (allocatePaise >= tx.remainingPaise) {
+          fullySettledIds.push(tx.id);
+        } else {
+          partiallySettledIds.push(tx.id);
         }
       }
-    }
+      // Any candidate tx that didn't receive allocation (because partial payment stopped earlier) goes back to pending
+      const touchedIds = new Set(plan.map((p) => p.tx.id));
+      for (const tx of allocatable) {
+        if (!touchedIds.has(tx.id) && tx.remainingPaise > 0) {
+          partiallySettledIds.push(tx.id);
+        }
+      }
 
-    if (target.person_email) {
-      const origin = resolveAppOrigin(req);
-      await sendAndLogEmail({
-        type: 'payment_approved',
-        recipientEmail: target.person_email,
-        recipientName: target.person_name,
-        subject: `Payment Approved: ${formatInr(target.amount)} (${target.card_name || 'SplitBills'})`,
-        html: renderCardEmailHtml({
-          origin,
-          title: 'Payment Approved',
-          titleColor: '#15803d',
-          recipientName: target.person_name || 'there',
-          introHtml: `Your payment of <strong>${escapeHtml(formatInr(target.amount))}</strong> for <strong>${escapeHtml(target.card_name || 'All Cards')}</strong> has been verified and marked as Paid by Admin.`,
-          highlightBox: {
-            label: 'Approved Payment Amount',
-            value: formatInr(target.amount),
-            valueColor: '#15803d',
-            details: [
-              { label: 'Scope', value: target.card_name || 'All Cards' },
-              { label: 'Status', value: 'Paid & Verified', valueColor: '#15803d' },
-            ],
-          },
-          ctaUrl: origin,
-          ctaLabel: 'Open SplitBills Portal',
-          noticeText: 'You can view your updated ledger and download receipts anytime from your SplitBills portal.',
-        }),
-        plainMessage: `Approved payment of ${formatInr(target.amount)} from ${target.person_name}.`,
-        relatedPersonId: target.person_id,
-        relatedRequestId: reqId,
+      const sbMut = await resolveSupabaseForMutation(res);
+      if (!sbMut.ok) return;
+      const sb = sbMut.sb;
+      if (sb) {
+        const { error: reqErr } = await sb
+          .from('payment_requests')
+          .update({ status: 'approved', resolved_at: now, resolved_by: 'Admin' })
+          .eq('id', reqId)
+          .eq('status', 'pending_approval');
+        if (reqErr) {
+          res.status(500).json({ error: `Failed to approve payment request in database: ${reqErr.message}` });
+          return;
+        }
+        const { error: allocErr } = await insertPaymentAllocationsSafe(sb, newAllocations);
+        if (allocErr) {
+          res.status(500).json({ error: `Failed to record payment allocations: ${allocErr.message}` });
+          return;
+        }
+        if (fullySettledIds.length > 0) {
+          const { error: txErr } = await sb
+            .from('transactions')
+            .update({ payment_status: 'paid', paid_at: now, payment_request_id: reqId })
+            .in('id', fullySettledIds);
+          if (txErr) {
+            res.status(500).json({ error: `Failed to update settled transactions in database: ${txErr.message}` });
+            return;
+          }
+        }
+        if (partiallySettledIds.length > 0) {
+          const { error: txErr2 } = await sb
+            .from('transactions')
+            .update({ payment_status: 'pending', paid_at: null })
+            .in('id', partiallySettledIds);
+          if (txErr2) {
+            res.status(500).json({ error: `Failed to update partial transactions in database: ${txErr2.message}` });
+            return;
+          }
+        }
+      }
+
+      const fullSet = new Set(fullySettledIds);
+      const partialSet = new Set(partiallySettledIds);
+      memoryStore.paymentRequests = memoryStore.paymentRequests.map((r: any) =>
+        r.id === reqId ? { ...r, status: 'approved', resolved_at: now, resolved_by: 'Admin' } : r
+      );
+      memoryStore.paymentAllocations = [...newAllocations, ...memoryStore.paymentAllocations];
+      memoryStore.transactions = memoryStore.transactions.map((t: any) => {
+        if (fullSet.has(t.id)) {
+          return { ...t, payment_status: 'paid', paid_at: now, payment_request_id: reqId };
+        }
+        if (partialSet.has(t.id)) {
+          return { ...t, payment_status: 'pending', paid_at: null };
+        }
+        return t;
       });
-    }
 
-    res.json({ ok: true, txIds, paidAt: now });
+      if (target.person_email) {
+        const origin = resolveAppOrigin(req);
+        const approvedDetails = [
+          { label: 'Scope', value: target.card_name || 'All Cards' },
+          ...(target.statement_month
+            ? [{ label: 'Billing Month', value: formatBillingMonth(target.statement_month) }]
+            : []),
+          { label: 'Payment Date', value: paymentDate },
+          {
+            label: 'Status',
+            value: partiallySettledIds.length > 0 ? 'Approved (Partial Settlement)' : 'Paid & Verified',
+            valueColor: '#15803d',
+          },
+        ];
+        await sendAndLogEmail({
+          type: 'payment_approved',
+          recipientEmail: target.person_email,
+          recipientName: target.person_name,
+          subject: `Payment Approved: ${formatInr(target.amount)} (${target.card_name || 'SplitBills'})`,
+          html: renderCardEmailHtml({
+            origin,
+            title: 'Payment Approved',
+            titleColor: '#15803d',
+            recipientName: target.person_name || 'there',
+            introHtml: `Your payment of <strong>${escapeHtml(formatInr(target.amount))}</strong> for <strong>${escapeHtml(target.card_name || 'All Cards')}</strong> has been verified by Admin.`,
+            highlightBox: {
+              label: 'Approved Payment Amount',
+              value: formatInr(target.amount),
+              valueColor: '#15803d',
+              details: approvedDetails,
+            },
+            ctaUrl: origin,
+            ctaLabel: 'Open SplitBills Portal',
+            noticeText: 'You can view your updated ledger and download receipts anytime from your SplitBills portal.',
+          }),
+          plainMessage: `Approved payment of ${formatInr(target.amount)} from ${target.person_name}.`,
+          relatedPersonId: target.person_id,
+          relatedRequestId: reqId,
+        });
+      }
+
+      res.json({
+        ok: true,
+        txIds,
+        fullySettledIds,
+        partiallySettledIds,
+        allocations: newAllocations,
+        paidAt: now,
+      });
+    });
   });
 
   app.post('/api/admin/payment-requests/:id/reject', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     const reqId = String(req.params.id || '');
     const reason = String(req.body?.reason || 'Payment could not be verified.').trim();
-    const state = await loadStateFromDbOrMemory();
-    const target = state.paymentRequests.find((r: any) => r.id === reqId);
-    if (!target) {
-      res.status(404).json({ error: 'Payment request not found.' });
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const txIds = Array.isArray(target.transaction_ids) ? target.transaction_ids : [];
-    const txIdSet = new Set(txIds);
-
-    memoryStore.paymentRequests = memoryStore.paymentRequests.map((r: any) =>
-      r.id === reqId
-        ? { ...r, status: 'rejected', rejection_reason: reason, resolved_at: now, resolved_by: 'Admin' }
-        : r
-    );
-    memoryStore.transactions = memoryStore.transactions.map((t: any) =>
-      txIdSet.has(t.id) || t.payment_request_id === reqId
-        ? { ...t, payment_status: 'rejected', paid_at: null }
-        : t
-    );
-
-    const sbMut = await resolveSupabaseForMutation(res);
-    if (!sbMut.ok) return;
-    const sb = sbMut.sb;
-    if (sb) {
-      const { error: reqErr } = await sb
-        .from('payment_requests')
-        .update({
-          status: 'rejected',
-          rejection_reason: reason,
-          resolved_at: now,
-          resolved_by: 'Admin',
-        })
-        .eq('id', reqId);
-      if (reqErr) {
-        res.status(500).json({ error: `Failed to reject payment request in database: ${reqErr.message}` });
+    await withSettlementLock(`request:${reqId}`, async () => {
+      const state = await loadStateFromDbOrMemory();
+      const target = state.paymentRequests.find((r: any) => r.id === reqId);
+      if (!target) {
+        res.status(404).json({ error: 'Payment request not found.' });
         return;
       }
-      if (txIds.length > 0) {
-        const { error: txErr } = await sb
-          .from('transactions')
-          .update({ payment_status: 'rejected', paid_at: null })
-          .in('id', txIds);
-        if (txErr) {
-          res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
+      if (target.status !== 'pending_approval') {
+        res.status(409).json({
+          error: `Payment request has already been ${target.status}. Duplicate action blocked.`,
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const txIds = Array.isArray(target.transaction_ids) ? target.transaction_ids : [];
+      const txIdSet = new Set(txIds);
+
+      // Only revert unsettled transactions; never wipe previously settled items
+      const settlementMap = computeTransactionSettlements(
+        state.transactions,
+        state.paymentRequests,
+        state.paymentAllocations
+      );
+      const revertTxIds = state.transactions
+        .filter(
+          (t: any) =>
+            (txIdSet.has(t.id) || t.payment_request_id === reqId) &&
+            (settlementMap.get(t.id)?.outstandingPaise || 0) > 0
+        )
+        .map((t: any) => t.id);
+      const revertSet = new Set(revertTxIds);
+
+      const sbMut = await resolveSupabaseForMutation(res);
+      if (!sbMut.ok) return;
+      const sb = sbMut.sb;
+      if (sb) {
+        const { error: reqErr } = await sb
+          .from('payment_requests')
+          .update({
+            status: 'rejected',
+            rejection_reason: reason,
+            resolved_at: now,
+            resolved_by: 'Admin',
+          })
+          .eq('id', reqId)
+          .eq('status', 'pending_approval');
+        if (reqErr) {
+          res.status(500).json({ error: `Failed to reject payment request in database: ${reqErr.message}` });
           return;
         }
+        if (revertTxIds.length > 0) {
+          const { error: txErr } = await sb
+            .from('transactions')
+            .update({ payment_status: 'rejected', paid_at: null })
+            .in('id', revertTxIds);
+          if (txErr) {
+            res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
+            return;
+          }
+        }
       }
-    }
 
-    if (target.person_email) {
-      const origin = resolveAppOrigin(req);
-      await sendAndLogEmail({
-        type: 'payment_rejected',
-        recipientEmail: target.person_email,
-        recipientName: target.person_name,
-        subject: `Payment Update: ${formatInr(target.amount)} needs attention`,
-        html: renderCardEmailHtml({
-          origin,
-          title: 'Payment Request Returned',
-          titleColor: '#b91c1c',
-          recipientName: target.person_name || 'there',
-          introHtml: `Your payment submission of <strong>${escapeHtml(formatInr(target.amount))}</strong> could not be approved yet. Please check your UPI reference and re-submit from your SplitBills portal.`,
-          highlightBox: {
-            label: 'Returned Payment Amount',
-            value: formatInr(target.amount),
-            valueColor: '#b91c1c',
-            details: [
-              { label: 'Scope', value: target.card_name || 'All Cards' },
-              { label: 'Reason', value: reason, valueColor: '#b91c1c' },
-            ],
-          },
-          ctaUrl: origin,
-          ctaLabel: 'Open SplitBills Portal',
-          noticeText: 'If you have already completed the transfer, reply with your transaction reference or re-submit in SplitBills.',
-        }),
-        plainMessage: `Rejected payment of ${formatInr(target.amount)} from ${target.person_name}. Reason: ${reason}`,
-        relatedPersonId: target.person_id,
-        relatedRequestId: reqId,
-      });
-    }
+      memoryStore.paymentRequests = memoryStore.paymentRequests.map((r: any) =>
+        r.id === reqId
+          ? { ...r, status: 'rejected', rejection_reason: reason, resolved_at: now, resolved_by: 'Admin' }
+          : r
+      );
+      memoryStore.transactions = memoryStore.transactions.map((t: any) =>
+        revertSet.has(t.id) ? { ...t, payment_status: 'rejected', paid_at: null } : t
+      );
 
-    res.json({ ok: true, txIds });
+      if (target.person_email) {
+        const origin = resolveAppOrigin(req);
+        await sendAndLogEmail({
+          type: 'payment_rejected',
+          recipientEmail: target.person_email,
+          recipientName: target.person_name,
+          subject: `Payment Update: ${formatInr(target.amount)} needs attention`,
+          html: renderCardEmailHtml({
+            origin,
+            title: 'Payment Request Returned',
+            titleColor: '#b91c1c',
+            recipientName: target.person_name || 'there',
+            introHtml: `Your payment submission of <strong>${escapeHtml(formatInr(target.amount))}</strong> could not be approved yet. Please check your UPI reference and re-submit from your SplitBills portal.`,
+            highlightBox: {
+              label: 'Returned Payment Amount',
+              value: formatInr(target.amount),
+              valueColor: '#b91c1c',
+              details: [
+                { label: 'Scope', value: target.card_name || 'All Cards' },
+                ...(target.statement_month
+                  ? [{ label: 'Billing Month', value: formatBillingMonth(target.statement_month) }]
+                  : []),
+                { label: 'Reason', value: reason, valueColor: '#b91c1c' },
+              ],
+            },
+            ctaUrl: origin,
+            ctaLabel: 'Open SplitBills Portal',
+            noticeText: 'If you have already completed the transfer, reply with your transaction reference or re-submit in SplitBills.',
+          }),
+          plainMessage: `Rejected payment of ${formatInr(target.amount)} from ${target.person_name}. Reason: ${reason}`,
+          relatedPersonId: target.person_id,
+          relatedRequestId: reqId,
+        });
+      }
+
+      res.json({ ok: true, txIds: revertTxIds });
+    });
   });
 
-  app.post('/api/admin/direct-mark-paid', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
-    const { personId, cardId, statementMonth, targetStatus } = req.body || {};
+  // Record full/partial direct settlement OR reversal (audit trail preserved)
+  app.post('/api/admin/payments/record', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const {
+      personId,
+      cardId,
+      statementMonth,
+      amount,
+      entryType,
+      paymentDate,
+      utrReference,
+      note,
+    } = req.body || {};
+
     if (!personId) {
       res.status(400).json({ error: 'personId is required.' });
       return;
     }
-
-    const nextStatus = targetStatus === 'pending' ? 'pending' : 'paid';
-    const state = await loadStateFromDbOrMemory();
-    const person = state.people.find((p: any) => p.id === personId);
-
-    const matchingTxs = state.transactions.filter((t: any) => {
-      if (t.cost_to_person_id !== personId) return false;
-      if (cardId && t.card_id !== cardId) return false;
-      if (statementMonth && t.statement_month !== statementMonth) return false;
-      return nextStatus === 'paid'
-        ? (t.payment_status || 'pending') !== 'paid'
-        : (t.payment_status || 'pending') === 'paid';
-    });
-
-    if (matchingTxs.length === 0) {
-      res.status(400).json({ error: 'No matching transactions to update.' });
+    if (statementMonth && !isValidStatementMonth(String(statementMonth))) {
+      res.status(400).json({ error: 'statementMonth must use YYYY-MM format.' });
       return;
     }
+    const cleanEntryType: 'payment' | 'reversal' = entryType === 'reversal' ? 'reversal' : 'payment';
 
-    const now = new Date().toISOString();
-    const txIds = matchingTxs.map((t: any) => t.id);
-    const txIdSet = new Set(txIds);
-    const totalAmount = Math.round(
-      matchingTxs.reduce((s: number, t: any) => s + Number(t.amount || 0), 0) * 100
-    ) / 100;
+    await withSettlementLock(`person:${personId}`, async () => {
+      const state = await loadStateFromDbOrMemory();
+      const person = state.people.find((p: any) => p.id === personId);
+      const userTxs = state.transactions.filter((t: any) => {
+        if (t.cost_to_person_id !== personId) return false;
+        if (cardId && t.card_id !== cardId) return false;
+        if (statementMonth && t.statement_month !== statementMonth) return false;
+        return true;
+      });
+      if (userTxs.length === 0) {
+        res.status(400).json({ error: 'No matching transactions found for this person/month/card.' });
+        return;
+      }
 
-    const reqId = nextStatus === 'paid' ? crypto.randomUUID() : null;
-    const card = cardId ? state.cards.find((c: any) => c.id === cardId) : null;
-    const cardDisplay = card ? `${card.issuer} ${card.card_name}` : 'All Cards';
+      const settlementMap = computeTransactionSettlements(
+        userTxs,
+        state.paymentRequests,
+        state.paymentAllocations
+      );
+      const now = new Date().toISOString();
+      const cleanPaymentDate =
+        parseDateToIso(typeof paymentDate === 'string' ? paymentDate : null) || now.slice(0, 10);
+      const card = cardId ? state.cards.find((c: any) => c.id === cardId) : null;
+      const cardDisplay = card ? `${card.issuer} ${card.card_name}` : 'All Cards';
+      const reqId = crypto.randomUUID();
 
-    memoryStore.transactions = memoryStore.transactions.map((t: any) =>
-      txIdSet.has(t.id)
-        ? {
-            ...t,
-            payment_status: nextStatus,
-            paid_at: nextStatus === 'paid' ? now : null,
-            payment_request_id: reqId,
-          }
-        : t
-    );
+      let newAllocations: PaymentAllocation[] = [];
+      let fullySettledIds: string[] = [];
+      let reopenedIds: string[] = [];
+      let totalAmountPaise = 0;
 
-    let createdReq = null;
-    if (nextStatus === 'paid' && reqId) {
-      createdReq = {
+      if (cleanEntryType === 'payment') {
+        const eligible = userTxs
+          .map((t: any) => ({
+            id: t.id,
+            statement_month: t.statement_month,
+            card_id: t.card_id,
+            remainingPaise: settlementMap.get(t.id)?.outstandingPaise || 0,
+          }))
+          .filter((t) => t.remainingPaise > 0);
+        const maxPaise = eligible.reduce((acc, t) => acc + t.remainingPaise, 0);
+        if (maxPaise <= 0) {
+          res.status(400).json({ error: 'No remaining unsettled balance for this selection.' });
+          return;
+        }
+        const targetPaise =
+          amount !== undefined && amount !== null && amount !== '' ? toPaise(amount) : maxPaise;
+        if (targetPaise <= 0) {
+          res.status(400).json({ error: 'Settlement amount must be greater than ₹0.00.' });
+          return;
+        }
+        if (targetPaise > maxPaise) {
+          res.status(400).json({
+            error: `Amount (${formatInr(fromPaise(targetPaise))}) exceeds remaining balance (${formatInr(fromPaise(maxPaise))}). Overpayment blocked.`,
+          });
+          return;
+        }
+        totalAmountPaise = targetPaise;
+        const plan = allocatePaiseAcrossTxs(eligible, targetPaise);
+        newAllocations = plan.map(({ tx, allocatePaise }) => ({
+          id: crypto.randomUUID(),
+          payment_request_id: reqId,
+          transaction_id: tx.id,
+          person_id: String(personId),
+          statement_month: String(tx.statement_month || statementMonth || getCurrentBillingMonth()),
+          amount: fromPaise(allocatePaise),
+          allocation_type: 'payment',
+          created_at: now,
+        }));
+        fullySettledIds = plan
+          .filter(({ tx, allocatePaise }) => allocatePaise >= tx.remainingPaise)
+          .map(({ tx }) => tx.id);
+      } else {
+        // Reversal audit entry (reopens settled balance without deleting historical rows)
+        const settled = userTxs
+          .map((t: any) => ({
+            id: t.id,
+            statement_month: t.statement_month,
+            card_id: t.card_id,
+            remainingPaise: settlementMap.get(t.id)?.settledPaise || 0,
+          }))
+          .filter((t) => t.remainingPaise > 0);
+        const maxReversible = settled.reduce((acc, t) => acc + t.remainingPaise, 0);
+        if (maxReversible <= 0) {
+          res.status(400).json({ error: 'No settled balance available to reverse for this selection.' });
+          return;
+        }
+        const targetPaise =
+          amount !== undefined && amount !== null && amount !== '' ? toPaise(amount) : maxReversible;
+        if (targetPaise <= 0 || targetPaise > maxReversible) {
+          res.status(400).json({
+            error: `Reversal amount must be between ₹0.01 and ${formatInr(fromPaise(maxReversible))}.`,
+          });
+          return;
+        }
+        totalAmountPaise = targetPaise;
+        const plan = allocatePaiseAcrossTxs(settled, targetPaise);
+        newAllocations = plan.map(({ tx, allocatePaise }) => ({
+          id: crypto.randomUUID(),
+          payment_request_id: reqId,
+          transaction_id: tx.id,
+          person_id: String(personId),
+          statement_month: String(tx.statement_month || statementMonth || getCurrentBillingMonth()),
+          amount: fromPaise(allocatePaise),
+          allocation_type: 'reversal',
+          created_at: now,
+        }));
+        reopenedIds = plan.map(({ tx }) => tx.id);
+      }
+
+      const totalAmount = fromPaise(totalAmountPaise);
+      const createdReq = {
         id: reqId,
         person_id: personId,
         person_name: person?.name || 'Member',
@@ -4493,73 +5688,337 @@ export function createApiApp() {
         card_name: cardDisplay,
         statement_month: statementMonth || null,
         amount: totalAmount,
-        transaction_ids: txIds,
-        status: 'direct_paid',
+        transaction_ids: newAllocations.map((a) => a.transaction_id),
+        payment_date: cleanPaymentDate,
+        is_partial:
+          cleanEntryType === 'payment' &&
+          fullySettledIds.length < userTxs.filter((t: any) => (settlementMap.get(t.id)?.outstandingPaise || 0) > 0).length,
+        utr_reference: utrReference ? String(utrReference).trim() : null,
+        note: note ? String(note).trim() : null,
+        status: cleanEntryType === 'payment' ? 'direct_paid' : 'rejected',
         created_at: now,
         resolved_at: now,
-        resolved_by: 'Admin (Direct)',
+        resolved_by: cleanEntryType === 'payment' ? 'Admin (Direct)' : 'Admin (Reversal)',
       };
-      memoryStore.paymentRequests = [createdReq, ...memoryStore.paymentRequests];
-    }
 
-    const sbMut = await resolveSupabaseForMutation(res);
-    if (!sbMut.ok) return;
-    const sb = sbMut.sb;
-    if (sb) {
-      if (createdReq) {
-        const { error: reqErr } = await sb.from('payment_requests').insert([createdReq]);
+      const sbMut = await resolveSupabaseForMutation(res);
+      if (!sbMut.ok) return;
+      const sb = sbMut.sb;
+      if (sb) {
+        const { error: reqErr } = await insertPaymentRequestSafe(sb, createdReq);
         if (reqErr) {
-          res.status(500).json({ error: `Failed to record payment request in database: ${reqErr.message}` });
+          res.status(500).json({ error: `Failed to record settlement in database: ${reqErr.message}` });
           return;
         }
+        const { error: allocErr } = await insertPaymentAllocationsSafe(sb, newAllocations);
+        if (allocErr) {
+          res.status(500).json({ error: `Failed to record payment allocations: ${allocErr.message}` });
+          return;
+        }
+        if (fullySettledIds.length > 0) {
+          const { error: txErr } = await sb
+            .from('transactions')
+            .update({ payment_status: 'paid', paid_at: now, payment_request_id: reqId })
+            .in('id', fullySettledIds);
+          if (txErr) {
+            res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
+            return;
+          }
+        }
+        if (reopenedIds.length > 0) {
+          const { error: txErr } = await sb
+            .from('transactions')
+            .update({ payment_status: 'pending', paid_at: null })
+            .in('id', reopenedIds);
+          if (txErr) {
+            res.status(500).json({ error: `Failed to reopen reversed transactions: ${txErr.message}` });
+            return;
+          }
+        }
       }
-      const { error: txErr } = await sb
-        .from('transactions')
-        .update({
-          payment_status: nextStatus,
-          paid_at: nextStatus === 'paid' ? now : null,
-          payment_request_id: reqId,
-        })
-        .in('id', txIds);
-      if (txErr) {
-        res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
+
+      const fullSet = new Set(fullySettledIds);
+      const reopenSet = new Set(reopenedIds);
+      memoryStore.paymentRequests = [createdReq, ...memoryStore.paymentRequests];
+      memoryStore.paymentAllocations = [...newAllocations, ...memoryStore.paymentAllocations];
+      memoryStore.transactions = memoryStore.transactions.map((t: any) => {
+        if (fullSet.has(t.id)) {
+          return { ...t, payment_status: 'paid', paid_at: now, payment_request_id: reqId };
+        }
+        if (reopenSet.has(t.id)) {
+          return { ...t, payment_status: 'pending', paid_at: null };
+        }
+        return t;
+      });
+
+      if (cleanEntryType === 'payment' && person?.email) {
+        const origin = resolveAppOrigin(req);
+        await sendAndLogEmail({
+          type: 'direct_paid',
+          recipientEmail: person.email,
+          recipientName: person.name,
+          subject: `Payment Recorded: ${formatInr(totalAmount)} (${cardDisplay})`,
+          html: renderCardEmailHtml({
+            origin,
+            title: 'Payment Recorded',
+            titleColor: '#15803d',
+            recipientName: person.name || 'there',
+            introHtml: `Admin has recorded <strong>${escapeHtml(formatInr(totalAmount))}</strong> (${escapeHtml(cardDisplay)}) on your SplitBills ledger.`,
+            highlightBox: {
+              label: 'Recorded Payment Amount',
+              value: formatInr(totalAmount),
+              valueColor: '#15803d',
+              details: [
+                { label: 'Scope', value: cardDisplay },
+                ...(statementMonth
+                  ? [{ label: 'Billing Month', value: formatBillingMonth(statementMonth) }]
+                  : []),
+                { label: 'Payment Date', value: cleanPaymentDate },
+                ...(createdReq.utr_reference ? [{ label: 'UTR / Ref', value: createdReq.utr_reference }] : []),
+              ],
+            },
+            ctaUrl: origin,
+            ctaLabel: 'Open SplitBills Portal',
+            noticeText: 'You can view your updated balance and statement history anytime on SplitBills.',
+          }),
+          plainMessage: `Admin recorded ${formatInr(totalAmount)} (${cardDisplay}) for ${person.name}.`,
+          relatedPersonId: personId,
+          relatedRequestId: reqId,
+        });
+      }
+
+      res.json({
+        ok: true,
+        entryType: cleanEntryType,
+        createdReq,
+        allocations: newAllocations,
+        fullySettledIds,
+        reopenedIds,
+      });
+    });
+  });
+
+  app.post('/api/admin/direct-mark-paid', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
+    const { personId, cardId, statementMonth, targetStatus, amount, paymentDate, utrReference, note } = req.body || {};
+    if (!personId) {
+      res.status(400).json({ error: 'personId is required.' });
+      return;
+    }
+    if (statementMonth && !isValidStatementMonth(String(statementMonth))) {
+      res.status(400).json({ error: 'statementMonth must use YYYY-MM format.' });
+      return;
+    }
+
+    const nextStatus = targetStatus === 'pending' ? 'pending' : 'paid';
+    await withSettlementLock(`person:${personId}`, async () => {
+      const state = await loadStateFromDbOrMemory();
+      const person = state.people.find((p: any) => p.id === personId);
+
+      const scopedTxs = state.transactions.filter((t: any) => {
+        if (t.cost_to_person_id !== personId) return false;
+        if (cardId && t.card_id !== cardId) return false;
+        if (statementMonth && t.statement_month !== statementMonth) return false;
+        return true;
+      });
+      const settlementMap = computeTransactionSettlements(
+        scopedTxs,
+        state.paymentRequests,
+        state.paymentAllocations
+      );
+      const matchingTxs = scopedTxs.filter((t: any) =>
+        nextStatus === 'paid'
+          ? (settlementMap.get(t.id)?.outstandingPaise || 0) > 0
+          : (settlementMap.get(t.id)?.settledPaise || 0) > 0 || (t.payment_status || 'pending') === 'paid'
+      );
+
+      if (matchingTxs.length === 0) {
+        res.status(400).json({ error: 'No matching transactions to update.' });
         return;
       }
-    }
 
-    if (nextStatus === 'paid' && person?.email) {
-      const origin = resolveAppOrigin(req);
-      await sendAndLogEmail({
-        type: 'direct_paid',
-        recipientEmail: person.email,
-        recipientName: person.name,
-        subject: `Marked as Paid: ${formatInr(totalAmount)} (${cardDisplay})`,
-        html: renderCardEmailHtml({
-          origin,
-          title: 'Payment Recorded',
-          titleColor: '#15803d',
-          recipientName: person.name || 'there',
-          introHtml: `Admin has marked <strong>${escapeHtml(formatInr(totalAmount))}</strong> (${escapeHtml(cardDisplay)}) as Paid on your SplitBills ledger.`,
-          highlightBox: {
-            label: 'Recorded Payment Amount',
-            value: formatInr(totalAmount),
-            valueColor: '#15803d',
-            details: [
-              { label: 'Scope', value: cardDisplay },
-              { label: 'Status', value: 'Paid', valueColor: '#15803d' },
-            ],
-          },
-          ctaUrl: origin,
-          ctaLabel: 'Open SplitBills Portal',
-          noticeText: 'You can view your updated balance and statement history anytime on SplitBills.',
-        }),
-        plainMessage: `Admin directly marked ${formatInr(totalAmount)} (${cardDisplay}) as Paid for ${person.name}.`,
-        relatedPersonId: personId,
-        relatedRequestId: reqId,
+      const now = new Date().toISOString();
+      const cleanPaymentDate =
+        parseDateToIso(typeof paymentDate === 'string' ? paymentDate : null) || now.slice(0, 10);
+      const card = cardId ? state.cards.find((c: any) => c.id === cardId) : null;
+      const cardDisplay = card ? `${card.issuer} ${card.card_name}` : 'All Cards';
+      const reqId = crypto.randomUUID();
+
+      let newAllocations: PaymentAllocation[] = [];
+      let txIdsToMark: string[] = [];
+      let totalAmountPaise = 0;
+
+      if (nextStatus === 'paid') {
+        const eligible = matchingTxs.map((t: any) => ({
+          id: t.id,
+          statement_month: t.statement_month,
+          card_id: t.card_id,
+          remainingPaise: settlementMap.get(t.id)?.outstandingPaise || 0,
+        }));
+        const maxPaise = eligible.reduce((s, t) => s + t.remainingPaise, 0);
+        totalAmountPaise =
+          amount !== undefined && amount !== null && amount !== ''
+            ? Math.min(maxPaise, Math.max(1, toPaise(amount)))
+            : maxPaise;
+        const plan = allocatePaiseAcrossTxs(eligible, totalAmountPaise);
+        newAllocations = plan.map(({ tx, allocatePaise }) => ({
+          id: crypto.randomUUID(),
+          payment_request_id: reqId,
+          transaction_id: tx.id,
+          person_id: String(personId),
+          statement_month: String(tx.statement_month || statementMonth || getCurrentBillingMonth()),
+          amount: fromPaise(allocatePaise),
+          allocation_type: 'payment',
+          created_at: now,
+        }));
+        txIdsToMark = plan
+          .filter(({ tx, allocatePaise }) => allocatePaise >= tx.remainingPaise)
+          .map(({ tx }) => tx.id);
+      } else {
+        // Reverting back to pending: append reversal allocations so audit trail stays intact
+        const reversible = matchingTxs
+          .map((t: any) => ({
+            id: t.id,
+            statement_month: t.statement_month,
+            card_id: t.card_id,
+            remainingPaise: settlementMap.get(t.id)?.settledPaise || 0,
+          }))
+          .filter((t) => t.remainingPaise > 0);
+        totalAmountPaise = reversible.reduce((s, t) => s + t.remainingPaise, 0);
+        newAllocations = reversible.map((tx) => ({
+          id: crypto.randomUUID(),
+          payment_request_id: reqId,
+          transaction_id: tx.id,
+          person_id: String(personId),
+          statement_month: String(tx.statement_month || statementMonth || getCurrentBillingMonth()),
+          amount: fromPaise(tx.remainingPaise),
+          allocation_type: 'reversal',
+          created_at: now,
+        }));
+        txIdsToMark = matchingTxs.map((t: any) => t.id);
+      }
+
+      const totalAmount = fromPaise(totalAmountPaise);
+      const createdReq = {
+        id: reqId,
+        person_id: personId,
+        person_name: person?.name || 'Member',
+        person_email: person?.email || null,
+        scope: cardId ? 'card' : 'all',
+        card_id: cardId || null,
+        card_name: cardDisplay,
+        statement_month: statementMonth || null,
+        amount: totalAmount,
+        transaction_ids: newAllocations.map((a) => a.transaction_id),
+        payment_date: cleanPaymentDate,
+        utr_reference: utrReference ? String(utrReference).trim() : null,
+        note:
+          note
+            ? String(note).trim()
+            : nextStatus === 'pending'
+            ? 'Marked back to pending by Admin'
+            : null,
+        status: nextStatus === 'paid' ? 'direct_paid' : 'rejected',
+        created_at: now,
+        resolved_at: now,
+        resolved_by: nextStatus === 'paid' ? 'Admin (Direct)' : 'Admin (Reversal)',
+      };
+
+      const sbMut = await resolveSupabaseForMutation(res);
+      if (!sbMut.ok) return;
+      const sb = sbMut.sb;
+      if (sb) {
+        if (createdReq) {
+          const { error: reqErr } = await insertPaymentRequestSafe(sb, createdReq);
+          if (reqErr) {
+            res.status(500).json({ error: `Failed to record payment request in database: ${reqErr.message}` });
+            return;
+          }
+        }
+        if (newAllocations.length > 0) {
+          const { error: allocErr } = await insertPaymentAllocationsSafe(sb, newAllocations);
+          if (allocErr) {
+            res.status(500).json({ error: `Failed to save payment allocations: ${allocErr.message}` });
+            return;
+          }
+        }
+        if (txIdsToMark.length > 0) {
+          const { error: txErr } = await sb
+            .from('transactions')
+            .update({
+              payment_status: nextStatus,
+              paid_at: nextStatus === 'paid' ? now : null,
+              payment_request_id: nextStatus === 'paid' ? reqId : null,
+            })
+            .in('id', txIdsToMark);
+          if (txErr) {
+            res.status(500).json({ error: `Failed to update transactions in database: ${txErr.message}` });
+            return;
+          }
+        }
+      }
+
+      const txIdSet = new Set(txIdsToMark);
+      memoryStore.transactions = memoryStore.transactions.map((t: any) =>
+        txIdSet.has(t.id)
+          ? {
+              ...t,
+              payment_status: nextStatus,
+              paid_at: nextStatus === 'paid' ? now : null,
+              payment_request_id: nextStatus === 'paid' ? reqId : null,
+            }
+          : t
+      );
+      if (newAllocations.length > 0) {
+        memoryStore.paymentAllocations = [...newAllocations, ...memoryStore.paymentAllocations];
+      }
+      if (createdReq) {
+        memoryStore.paymentRequests = [createdReq, ...memoryStore.paymentRequests];
+      }
+
+      if (nextStatus === 'paid' && person?.email) {
+        const origin = resolveAppOrigin(req);
+        await sendAndLogEmail({
+          type: 'direct_paid',
+          recipientEmail: person.email,
+          recipientName: person.name,
+          subject: `Marked as Paid: ${formatInr(totalAmount)} (${cardDisplay})`,
+          html: renderCardEmailHtml({
+            origin,
+            title: 'Payment Recorded',
+            titleColor: '#15803d',
+            recipientName: person.name || 'there',
+            introHtml: `Admin has marked <strong>${escapeHtml(formatInr(totalAmount))}</strong> (${escapeHtml(cardDisplay)}) as Paid on your SplitBills ledger.`,
+            highlightBox: {
+              label: 'Recorded Payment Amount',
+              value: formatInr(totalAmount),
+              valueColor: '#15803d',
+              details: [
+                { label: 'Scope', value: cardDisplay },
+                ...(statementMonth
+                  ? [{ label: 'Billing Month', value: formatBillingMonth(statementMonth) }]
+                  : []),
+                { label: 'Status', value: 'Paid', valueColor: '#15803d' },
+              ],
+            },
+            ctaUrl: origin,
+            ctaLabel: 'Open SplitBills Portal',
+            noticeText: 'You can view your updated balance and statement history anytime on SplitBills.',
+          }),
+          plainMessage: `Admin directly marked ${formatInr(totalAmount)} (${cardDisplay}) as Paid for ${person.name}.`,
+          relatedPersonId: personId,
+          relatedRequestId: reqId,
+        });
+      }
+
+      res.json({
+        ok: true,
+        txIds: txIdsToMark,
+        nextStatus,
+        paidAt: nextStatus === 'paid' ? now : null,
+        createdReq,
+        allocations: newAllocations,
       });
-    }
-
-    res.json({ ok: true, txIds, nextStatus, paidAt: nextStatus === 'paid' ? now : null, createdReq });
+    });
   });
 
   return app;

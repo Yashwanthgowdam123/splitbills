@@ -24,6 +24,7 @@ interface UpiQrCardProps {
     upi_name?: string;
   };
   className?: string;
+  compact?: boolean;
 }
 
 export const UpiQrCard: React.FC<UpiQrCardProps> = ({
@@ -31,6 +32,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
   activeQrPayment,
   upiConfig,
   className = '',
+  compact = false,
 }) => {
   const [isEnlarged, setIsEnlarged] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
@@ -84,7 +86,9 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
     <>
       {/* COMPACT CARD VIEW */}
       <div
-        className={`shrink-0 flex flex-col items-center p-3.5 bg-slate-50 border border-slate-200/90 rounded-xl w-52 text-center transition-all ${className}`}
+        className={`shrink-0 flex flex-col items-center bg-slate-50 border border-slate-200/90 rounded-xl text-center transition-all ${
+          compact ? 'p-2.5 w-full' : 'p-3.5 w-52'
+        } ${className}`}
       >
         {/* Clickable QR code with hover zoom hint */}
         <div
@@ -95,7 +99,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
           <img
             src={qrDataUrl}
             alt="UPI Payment QR (Click to enlarge)"
-            className="w-36 h-36 object-contain"
+            className={compact ? 'w-24 h-24 xl:w-28 xl:h-28 object-contain' : 'w-36 h-36 object-contain'}
           />
           <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-lg">
             <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-slate-900/80 rounded-md backdrop-blur-xs">
@@ -108,16 +112,22 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
         {/* Payment Label & Amount */}
         <div
           title={activeQrPayment.label}
-          className="text-[12px] font-semibold text-slate-900 mt-2.5 truncate w-full px-1"
+          className={`font-semibold text-slate-900 truncate w-full px-1 ${
+            compact ? 'text-[11px] mt-1.5' : 'text-[12px] mt-2.5'
+          }`}
         >
           {activeQrPayment.label}
         </div>
-        <div className="text-[16px] font-bold text-blue-700 tabular-nums">
+        <div
+          className={`font-bold text-blue-700 tabular-nums ${
+            compact ? 'text-[15px]' : 'text-[16px]'
+          }`}
+        >
           {formatCurrency(activeQrPayment.amount)}
         </div>
 
         {/* Action Buttons: Enlarge & Download */}
-        <div className="flex items-center gap-1.5 mt-2.5 w-full">
+        <div className={`flex items-center gap-1.5 w-full ${compact ? 'mt-2' : 'mt-2.5'}`}>
           <button
             type="button"
             onClick={() => setIsEnlarged(true)}

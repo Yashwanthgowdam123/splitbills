@@ -1,8 +1,10 @@
 import {
   AppSettings,
+  BillingMonthRecord,
   CreditCard,
   LoginLog,
   NotificationLog,
+  PaymentAllocation,
   PaymentRequest,
   Person,
   Transaction,
@@ -15,6 +17,8 @@ export interface WorkspaceState {
   bills: UploadedBill[];
   transactions: Transaction[];
   paymentRequests: PaymentRequest[];
+  paymentAllocations?: PaymentAllocation[];
+  billingMonths?: BillingMonthRecord[];
   loginLogs: LoginLog[];
   notificationLogs: NotificationLog[];
   settings: AppSettings;
@@ -72,24 +76,41 @@ async function apiJson<T>(url: string, adminToken: string, options: RequestInit 
   if (!adminToken) {
     throw new Error('Admin session expired. Please sign in again.');
   }
-  const res = await fetch(url, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'SplitBills',
-      Authorization: `Bearer ${adminToken}`,
-      ...(options.headers || {}),
-    },
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error || `Database request failed (${res.status})`);
-    (err as any).status = res.status;
-    (err as any).reason = data.reason;
-    throw err;
+  const method = String(options.method || 'GET').toUpperCase();
+  const maxAttempts = method === 'GET' ? 2 : 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const res = await fetch(url, {
+      ...options,
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'SplitBills',
+        Authorization: `Bearer ${adminToken}`,
+        ...(options.headers || {}),
+      },
+    });
+
+    const isTransientGateway = res.status === 502 || res.status === 503 || res.status === 504;
+    if (isTransientGateway && attempt < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      continue;
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const fallbackMsg = isTransientGateway
+        ? `Server temporarily unavailable (${res.status}). Please retry in a moment.`
+        : `Database request failed (${res.status})`;
+      const err = new Error(data.error || fallbackMsg);
+      (err as any).status = res.status;
+      (err as any).reason = data.reason;
+      throw err;
+    }
+    return data as T;
   }
-  return data as T;
+
+  throw new Error('Database request failed. Please try again.');
 }
 
 /* ========================================================
@@ -198,10 +219,64 @@ export async function saveUploadedBill(bill: UploadedBill, adminToken: string): 
   return res.bill;
 }
 
-export async function deleteUploadedBill(billId: string, adminToken: string): Promise<void> {
+export async function deleteUploadedBill(
+  billId: string,
+  adminToken: string,
+  options?: { confirmWithPayments?: boolean }
+): Promise<void> {
   await apiJson<{ ok: boolean }>(`/api/admin/bills/${encodeURIComponent(billId)}`, adminToken, {
     method: 'DELETE',
+    body: JSON.stringify({ confirmWithPayments: Boolean(options?.confirmWithPayments) }),
   });
+}
+
+export async function importBillAtomic(
+  params: { bill: UploadedBill; transactions: Transaction[]; forceDuplicate?: boolean },
+  adminToken: string
+): Promise<{ ok: boolean; bill: UploadedBill; transactions: Transaction[] }> {
+  return apiJson<{ ok: boolean; bill: UploadedBill; transactions: Transaction[] }>(
+    '/api/admin/bills/import',
+    adminToken,
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }
+  );
+}
+
+export async function downloadBillStatementAdmin(
+  billId: string,
+  adminToken: string
+): Promise<
+  | { kind: 'blob'; blob: Blob; fileName: string }
+  | { kind: 'fallback'; bill: UploadedBill; card?: CreditCard; transactions: Transaction[] }
+> {
+  const res = await fetch(`/api/admin/bills/${encodeURIComponent(billId)}/download`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      'X-Requested-With': 'SplitBills',
+      Authorization: `Bearer ${adminToken}`,
+    },
+  });
+  const contentType = res.headers.get('content-type') || '';
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Failed to download statement (${res.status})`);
+  }
+  if (contentType.includes('application/pdf')) {
+    const disp = res.headers.get('content-disposition') || '';
+    const match = disp.match(/filename="?([^"]+)"?/i);
+    const blob = await res.blob();
+    return { kind: 'blob', blob, fileName: match?.[1] || 'statement.pdf' };
+  }
+  const data = await res.json();
+  return {
+    kind: 'fallback',
+    bill: data.bill,
+    card: data.card,
+    transactions: data.transactions || [],
+  };
 }
 
 /* ========================================================
@@ -243,9 +318,128 @@ export async function deleteTransaction(transactionId: string, adminToken: strin
   );
 }
 
+export async function clearScopedTransactions(
+  params: {
+    scope: 'month' | 'bill' | 'all';
+    statementMonth?: string;
+    billId?: string;
+    confirmWithPayments?: boolean;
+    confirmText?: string;
+  },
+  adminToken: string
+): Promise<{ ok: boolean; deletedTxCount: number; deletedBillCount: number }> {
+  return apiJson<{ ok: boolean; deletedTxCount: number; deletedBillCount: number }>(
+    '/api/admin/transactions/clear',
+    adminToken,
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }
+  );
+}
+
 export async function clearAllTransactions(adminToken: string): Promise<void> {
-  await apiJson<{ ok: boolean }>('/api/admin/transactions/clear', adminToken, {
+  await clearScopedTransactions({ scope: 'all', confirmText: 'DELETE ALL HISTORY' }, adminToken);
+}
+
+/* ========================================================
+   SETTLEMENTS, BILLING MONTHS & RECONCILIATION
+======================================================== */
+export async function recordSettlementPayment(
+  params: {
+    personId: string;
+    cardId?: string | null;
+    statementMonth?: string | null;
+    amount?: number;
+    entryType?: 'payment' | 'reversal';
+    paymentDate?: string;
+    utrReference?: string;
+    note?: string;
+  },
+  adminToken: string
+): Promise<{
+  ok: boolean;
+  entryType: 'payment' | 'reversal';
+  createdReq: PaymentRequest;
+  allocations: PaymentAllocation[];
+}> {
+  return apiJson('/api/admin/payments/record', adminToken, {
     method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function updateBillingMonthStatus(
+  params: { statementMonth: string; status: 'open' | 'archived'; notes?: string },
+  adminToken: string
+): Promise<{ ok: boolean; billingMonth: BillingMonthRecord }> {
+  return apiJson('/api/admin/billing-months/status', adminToken, {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export interface ReconciliationPreviewItem {
+  billId: string;
+  cardId: string;
+  cardName: string;
+  fileName: string;
+  currentStatementMonth: string;
+  suggestedStatementMonth: string | null;
+  confidence: 'high' | 'medium' | 'low' | 'none';
+  reason: string;
+  cycleStart: string | null;
+  cycleEnd: string | null;
+  affectedTxCount: number;
+  driftedTxCount: number;
+  totalAmount: number;
+  hasSettledImpact: boolean;
+  ambiguous: boolean;
+  needsUpdate: boolean;
+}
+
+export interface ReconciliationPreviewResponse {
+  items: ReconciliationPreviewItem[];
+  orphanTxCount: number;
+  summary: {
+    totalBills: number;
+    needsUpdateCount: number;
+    ambiguousCount: number;
+    settledImpactCount: number;
+  };
+  lastSnapshot: {
+    id: string;
+    created_at: string;
+    billChangeCount: number;
+    txChangeCount: number;
+  } | null;
+}
+
+export async function fetchReconciliationPreview(
+  adminToken: string
+): Promise<ReconciliationPreviewResponse> {
+  return apiJson<ReconciliationPreviewResponse>('/api/admin/reconciliation/preview', adminToken, {
+    method: 'GET',
+  });
+}
+
+export async function applyReconciliation(
+  decisions: Array<{ billId: string; targetMonth: string }>,
+  adminToken: string
+): Promise<{ ok: boolean; snapshotId: string | null; updatedBills: number; updatedTransactions: number }> {
+  return apiJson('/api/admin/reconciliation/apply', adminToken, {
+    method: 'POST',
+    body: JSON.stringify({ decisions }),
+  });
+}
+
+export async function rollbackReconciliation(
+  adminToken: string,
+  snapshotId?: string
+): Promise<{ ok: boolean; revertedBills: number; revertedTransactions: number }> {
+  return apiJson('/api/admin/reconciliation/rollback', adminToken, {
+    method: 'POST',
+    body: JSON.stringify({ snapshotId }),
   });
 }
 

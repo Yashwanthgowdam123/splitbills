@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, CreditCard as CardIcon, AlertCircle, X, Check } from 'lucide-react';
+import { Plus, Edit2, Trash2, CreditCard as CardIcon, AlertCircle, X, Check, Calendar } from 'lucide-react';
 import { CreditCard, CardNetwork } from '../types';
+import {
+  computeBillingCycleForMonth,
+  extractBillingDayFromText,
+  formatBillingCycleRange,
+  formatBillingMonth,
+  formatOrdinalDay,
+  getCardBillingDay,
+  getCurrentBillingMonth,
+} from '../services/billingCycle';
 
 interface CreditCardsViewProps {
   cards: CreditCard[];
@@ -26,6 +35,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const [network, setNetwork] = useState<CardNetwork>('Visa');
   const [billDueDate, setBillDueDate] = useState('');
   const [statementDate, setStatementDate] = useState('');
+  const [billingDay, setBillingDay] = useState<string>('20');
   const [last4Digits, setLast4Digits] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -37,6 +47,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     setNetwork('Visa');
     setBillDueDate('11th of month');
     setStatementDate('20th of month');
+    setBillingDay('20');
     setLast4Digits('');
     setErrorMsg('');
     setIsModalOpen(true);
@@ -49,6 +60,8 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     setNetwork(card.network);
     setBillDueDate(card.bill_due_date);
     setStatementDate(card.statement_date);
+    const derived = getCardBillingDay(card);
+    setBillingDay(derived ? String(derived) : '');
     setLast4Digits(card.last_4_digits || '');
     setErrorMsg('');
     setIsModalOpen(true);
@@ -72,6 +85,18 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       return;
     }
 
+    let cleanBillingDay: number | undefined;
+    if (billingDay.trim()) {
+      const parsed = Number(billingDay.trim());
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 31) {
+        setErrorMsg('Billing cycle day must be a whole number between 1 and 31.');
+        return;
+      }
+      cleanBillingDay = parsed;
+    } else {
+      cleanBillingDay = extractBillingDayFromText(statementDate) || undefined;
+    }
+
     try {
       setIsSubmitting(true);
       setErrorMsg('');
@@ -82,6 +107,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         network,
         bill_due_date: billDueDate.trim(),
         statement_date: statementDate.trim(),
+        billing_day: cleanBillingDay,
         last_4_digits: last4Digits.trim() || undefined,
       });
       closeModal();
@@ -151,12 +177,16 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <th className="py-3.5 px-4 font-semibold">Network</th>
                   <th className="py-3.5 px-4 font-semibold">Last 4 Digits</th>
                   <th className="py-3.5 px-4 font-semibold">Statement Date</th>
+                  <th className="py-3.5 px-4 font-semibold">Billing Cycle Day</th>
                   <th className="py-3.5 px-4 font-semibold">Bill Due Date</th>
                   <th className="py-3.5 px-4 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
-                {cards.map((card) => (
+                {cards.map((card) => {
+                  const bDay = getCardBillingDay(card);
+                  const previewCycle = bDay ? computeBillingCycleForMonth(getCurrentBillingMonth(), bDay) : null;
+                  return (
                   <tr key={card.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="py-3.5 px-4 font-medium text-slate-900">
                       {card.issuer}
@@ -172,6 +202,20 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     </td>
                     <td className="py-3.5 px-4 text-slate-600 font-normal">
                       {card.statement_date}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-700 font-normal">
+                      {bDay ? (
+                        <div>
+                          <span className="font-medium text-slate-900">{formatOrdinalDay(bDay)} of month</span>
+                          {previewCycle && (
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              e.g. {formatBillingCycleRange(previewCycle.startIso, previewCycle.endIso)}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-amber-600 text-[12px]">Not set</span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 font-medium text-slate-800">
                       {card.bill_due_date}
@@ -195,7 +239,8 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -329,7 +374,12 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <input
                     type="text"
                     value={statementDate}
-                    onChange={(e) => setStatementDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setStatementDate(val);
+                      const detected = extractBillingDayFromText(val);
+                      if (detected && !billingDay) setBillingDay(String(detected));
+                    }}
                     placeholder="e.g. 20th of month or 20 Oct"
                     required
                     className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
@@ -349,6 +399,44 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
                   />
                 </div>
+              </div>
+
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-slate-500" />
+                    <label className="text-[13px] font-medium text-slate-800">
+                      Recurring Billing Cycle Start Day (1–31)
+                    </label>
+                  </div>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={billingDay}
+                    onChange={(e) => setBillingDay(e.target.value.replace(/[^0-9]/g, ''))}
+                    placeholder="12"
+                    className="w-20 px-2.5 py-1.5 text-[13px] font-semibold text-center border border-slate-300 bg-white rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  />
+                </div>
+                {(() => {
+                  const d = Number(billingDay);
+                  if (Number.isInteger(d) && d >= 1 && d <= 31) {
+                    const sampleMonth = getCurrentBillingMonth();
+                    const cycle = computeBillingCycleForMonth(sampleMonth, d);
+                    return (
+                      <p className="text-[12px] text-slate-600 leading-relaxed">
+                        Preview: <strong>{formatBillingCycleRange(cycle.startIso, cycle.endIso)}</strong> is consolidated under <strong>{formatBillingMonth(sampleMonth)}</strong>.
+                        {editingCard ? ' Changes apply to future cycles only — historical records stay unchanged.' : ''}
+                      </p>
+                    );
+                  }
+                  return (
+                    <p className="text-[12px] text-slate-500">
+                      Short months (e.g. Feb or 30-day months) automatically clamp without altering your configured day.
+                    </p>
+                  );
+                })()}
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">

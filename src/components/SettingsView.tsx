@@ -20,12 +20,17 @@ import {
   Smartphone,
   ExternalLink,
 } from 'lucide-react';
-import { getSavedSupabaseConfig, SUPABASE_SQL_SCHEMA } from '../services/supabase';
+import {
+  BILLING_LEDGER_MIGRATION_SQL,
+  getSavedSupabaseConfig,
+  SUPABASE_SQL_SCHEMA,
+} from '../services/supabase';
 import { exportAllData, importData, fetchWhatsAppStatus, sendWhatsAppTestMessage } from '../services/storage';
 import { rotateAdminMfaKey } from '../services/adminLock';
-import { AppSettings, WhatsAppSettings } from '../types';
+import { AppSettings, Person } from '../types';
 
 interface SettingsViewProps {
+  people?: Person[];
   onRefreshAllData: () => Promise<void>;
   isSupabaseConnected: boolean;
   dbHealthy: boolean;
@@ -41,6 +46,7 @@ interface SettingsViewProps {
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
+  people = [],
   onRefreshAllData,
   isSupabaseConnected,
   dbHealthy,
@@ -58,11 +64,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
   const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
   const [copiedSchema, setCopiedSchema] = useState(false);
+  const [copiedMigration, setCopiedMigration] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [upiId, setUpiId] = useState(appSettings.upi_id || '');
   const [upiName, setUpiName] = useState(appSettings.upi_name || 'SplitBills Admin');
   const [adminEmail, setAdminEmail] = useState(appSettings.admin_email || '');
+  const [ownerPersonId, setOwnerPersonId] = useState(appSettings.owner_person_id || '');
   const [savingSettings, setSavingSettings] = useState(false);
 
   // WhatsApp Configuration State
@@ -105,6 +113,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setUpiId(appSettings.upi_id || '');
     setUpiName(appSettings.upi_name || 'SplitBills Admin');
     setAdminEmail(appSettings.admin_email || '');
+    setOwnerPersonId(appSettings.owner_person_id || '');
     if (appSettings.whatsapp) {
       setWaEnabled(appSettings.whatsapp.enabled ?? true);
       setWaFreeOnly(appSettings.whatsapp.free_only_mode ?? true);
@@ -140,6 +149,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         upi_id: upiId.trim(),
         upi_name: upiName.trim() || 'SplitBills Admin',
         admin_email: adminEmail.trim().toLowerCase(),
+        owner_person_id: ownerPersonId || undefined,
         whatsapp: {
           enabled: waEnabled,
           free_only_mode: waFreeOnly,
@@ -194,7 +204,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const res = await rotateAdminMfaKey(adminToken);
       if (res.error || !res.otpauthUri || !res.manualSecret) {
-        alert(res.error || 'Failed to rotate MFA authenticator key.');
+        setActionErrorMsg(res.error || 'Failed to rotate MFA authenticator key.');
         return;
       }
       const qrUrl = await QRCode.toDataURL(res.otpauthUri, { width: 180, margin: 1 });
@@ -213,6 +223,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     navigator.clipboard.writeText(SUPABASE_SQL_SCHEMA);
     setCopiedSchema(true);
     setTimeout(() => setCopiedSchema(false), 3000);
+  };
+
+  const handleCopyMigration = () => {
+    navigator.clipboard.writeText(BILLING_LEDGER_MIGRATION_SQL);
+    setCopiedMigration(true);
+    setTimeout(() => setCopiedMigration(false), 3000);
   };
 
   const handleRecheckDb = async () => {
@@ -266,7 +282,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       URL.revokeObjectURL(url);
     } catch (err: any) {
       console.error(err);
-      alert(err?.message || 'Export failed.');
+      setActionErrorMsg(err?.message || 'Export failed.');
     }
   };
 
@@ -287,7 +303,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setActionSuccessMsg('Backup imported directly into database successfully!');
         setTimeout(() => setActionSuccessMsg(null), 4000);
       } catch (err: any) {
-        alert('Failed to import backup: ' + (err as Error).message);
+        setActionErrorMsg('Failed to import backup: ' + (err as Error).message);
       } finally {
         if (e.target) e.target.value = '';
       }
@@ -382,17 +398,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <div>
-          <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
-            Admin Email ID (Used for Admin Email OTP Login &amp; Payment Alerts)
-          </label>
-          <input
-            type="email"
-            value={adminEmail}
-            onChange={(e) => setAdminEmail(e.target.value)}
-            placeholder="e.g. admin@yourdomain.com"
-            className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+              Admin Email ID (Used for Admin Email OTP Login &amp; Payment Alerts)
+            </label>
+            <input
+              type="email"
+              value={adminEmail}
+              onChange={(e) => setAdminEmail(e.target.value)}
+              placeholder="e.g. admin@yourdomain.com"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+              Owner Profile (&ldquo;My Share&rdquo; Identity)
+            </label>
+            <select
+              value={ownerPersonId}
+              onChange={(e) => setOwnerPersonId(e.target.value)}
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+            >
+              <option value="">Auto-match by Admin Email</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.email ? ` (${p.email})` : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Expenses assigned to this profile count as &ldquo;My Share&rdquo; instead of member receivables.
+            </p>
+          </div>
         </div>
 
         <div className="flex justify-end">
@@ -889,27 +929,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
 
-        <div className="pt-4 border-t border-slate-100 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h4 className="text-[14px] font-semibold text-slate-900">Updated SplitBills SQL Schema</h4>
-              <p className="text-[12px] font-normal text-slate-500 mt-0.5">
-                Run this SQL in your Supabase SQL Editor to ensure all SplitBills tables and columns exist:
-              </p>
+        <div className="pt-4 border-t border-slate-100 space-y-5">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-[14px] font-semibold text-slate-900">
+                  Additive Billing Ledger Migration (Recommended for Existing DBs)
+                </h4>
+                <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+                  Safe, idempotent <span className="font-mono">IF NOT EXISTS</span> migration adding cycle columns,{' '}
+                  <span className="font-mono">payment_allocations</span>, <span className="font-mono">billing_months</span>, and indexes without deleting any data:
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyMigration}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shrink-0"
+              >
+                {copiedMigration ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedMigration ? 'Copied!' : 'Copy Migration SQL'}</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleCopySchema}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors shrink-0"
-            >
-              {copiedSchema ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedSchema ? 'Copied!' : 'Copy SQL Schema'}</span>
-            </button>
+            <pre className="p-3.5 bg-emerald-50/40 rounded-lg border border-emerald-200/70 text-[11px] font-mono text-slate-700 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+              {BILLING_LEDGER_MIGRATION_SQL}
+            </pre>
           </div>
 
-          <pre className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 text-[12px] font-normal text-slate-700 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
-            {SUPABASE_SQL_SCHEMA}
-          </pre>
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-[14px] font-semibold text-slate-900">Full SplitBills SQL Schema</h4>
+                <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+                  Run this SQL in your Supabase SQL Editor when initializing a fresh database:
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopySchema}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors shrink-0"
+              >
+                {copiedSchema ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedSchema ? 'Copied!' : 'Copy SQL Schema'}</span>
+              </button>
+            </div>
+
+            <pre className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 text-[12px] font-normal text-slate-700 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+              {SUPABASE_SQL_SCHEMA}
+            </pre>
+          </div>
         </div>
       </div>
 

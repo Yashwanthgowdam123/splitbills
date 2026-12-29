@@ -20,7 +20,7 @@ import {
   FolderDown,
 } from 'lucide-react';
 import { SAMPLE_BILLS_DRIVE_URL } from './InstructionsModal';
-import { CreditCard, Person, Transaction, UploadedBill } from '../types';
+import { CreditCard, PaymentAllocation, Person, Transaction, UploadedBill } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
 import {
   analyzePdfStatement,
@@ -31,12 +31,30 @@ import {
   PdfPasswordError,
 } from '../services/pdfParser';
 import { generateId, uploadBillPdfToStorage } from '../services/storage';
-import { deriveStatementMonth } from '../services/upi';
+import {
+  buildImportFingerprint,
+  checkDuplicateStatement,
+  computeTransactionSettlements,
+  deriveManualTxBillingMonth,
+  formatBillingMonth,
+  fromPaise,
+  getCurrentBillingMonth,
+  isValidStatementMonth,
+  parseDateToIso,
+  shiftBillingMonth,
+  suggestBillingMonthFromStatement,
+  toPaise,
+} from '../services/billingCycle';
 
 interface BillSortingViewProps {
   cards: CreditCard[];
   people: Person[];
   transactions: Transaction[];
+  uploadedBills: UploadedBill[];
+  paymentAllocations?: PaymentAllocation[];
+  selectedMonth: string; // 'YYYY-MM' or 'all'
+  availableMonths: string[];
+  onSelectMonth: (month: string) => void;
   onUpdateTransactionAssignment: (
     txId: string,
     personId: string | null,
@@ -44,8 +62,19 @@ interface BillSortingViewProps {
   ) => Promise<void>;
   onBatchAddTransactions: (newTxs: Transaction[]) => Promise<void>;
   onDeleteTransaction: (id: string) => Promise<void>;
-  onClearAllTransactions: () => Promise<void>;
+  onClearScopedTransactions: (params: {
+    scope: 'month' | 'bill' | 'all';
+    statementMonth?: string;
+    billId?: string;
+    confirmWithPayments?: boolean;
+    confirmText?: string;
+  }) => Promise<{ ok: boolean; deletedTxCount: number; deletedBillCount: number }>;
   onSaveBillRecord: (bill: UploadedBill) => Promise<void>;
+  onImportBillAtomic: (params: {
+    bill: UploadedBill;
+    transactions: Transaction[];
+    forceDuplicate?: boolean;
+  }) => Promise<{ ok: boolean; bill: UploadedBill; transactions: Transaction[] }>;
   adminToken?: string | null;
 }
 
@@ -56,11 +85,16 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   cards,
   people,
   transactions,
+  uploadedBills,
+  paymentAllocations = [],
+  selectedMonth,
+  availableMonths,
+  onSelectMonth,
   onUpdateTransactionAssignment,
   onBatchAddTransactions,
   onDeleteTransaction,
-  onClearAllTransactions,
-  onSaveBillRecord,
+  onClearScopedTransactions,
+  onImportBillAtomic,
   adminToken,
 }) => {
   // File upload state per card: cardId -> File
@@ -78,7 +112,18 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
     file: File;
     analysis: StatementAnalysis;
     items: ExtractedDebitItem[];
+    billingMonth: string;
+    suggestionConfidence: 'high' | 'medium' | 'low' | 'none';
+    suggestionReason: string;
+    cycleStart: string;
+    cycleEnd: string;
+    statementDate: string;
+    dueDate: string;
+    bankPayableAmount: string;
   } | null>(null);
+  const [reviewError, setReviewError] = useState<string>('');
+  const [allowDuplicateImport, setAllowDuplicateImport] = useState<boolean>(false);
+  const [isImporting, setIsImporting] = useState<boolean>(false);
 
   // Diagnostics panel toggle in review modal
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -91,9 +136,11 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   const [isAddManualModalOpen, setIsAddManualModalOpen] = useState(false);
   const [manualCardId, setManualCardId] = useState('');
   const [manualDate, setManualDate] = useState('');
+  const [manualBillingMonth, setManualBillingMonth] = useState('');
   const [manualDesc, setManualDesc] = useState('');
   const [manualAmount, setManualAmount] = useState('');
   const [manualCostTo, setManualCostTo] = useState('');
+  const [manualError, setManualError] = useState('');
 
   // Table Sorting & Filtering
   const [sortField, setSortField] = useState<SortField>('date');
@@ -102,12 +149,94 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   const [filterPerson, setFilterPerson] = useState<string>('all');
   const [filterDateSearch, setFilterDateSearch] = useState<string>('');
 
-  // Clear All confirmation modal state
-  const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
+  // Scoped Clear confirmation modal state
+  const [isClearModalOpen, setIsClearModalOpen] = useState(false);
+  const [clearScope, setClearScope] = useState<'month' | 'bill'>('month');
+  const [clearBillId, setClearBillId] = useState<string>('');
+  const [confirmClearWithPayments, setConfirmClearWithPayments] = useState(false);
+  const [clearError, setClearError] = useState('');
   const [isClearing, setIsClearing] = useState(false);
 
   // Save persistence toast
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
+
+  const billingMonthChoices = useMemo(() => {
+    const set = new Set<string>(availableMonths);
+    const cur = getCurrentBillingMonth();
+    for (let i = -18; i <= 3; i++) {
+      set.add(shiftBillingMonth(cur, i));
+    }
+    if (reviewModalData?.billingMonth && isValidStatementMonth(reviewModalData.billingMonth)) {
+      set.add(reviewModalData.billingMonth);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [availableMonths, reviewModalData?.billingMonth]);
+
+  const initReviewModal = (card: CreditCard, file: File, analysis: StatementAnalysis, items: ExtractedDebitItem[]) => {
+    const suggestion = suggestBillingMonthFromStatement({
+      periodStart: analysis.summary.periodStart,
+      periodEnd: analysis.summary.periodEnd,
+      statementDate: analysis.summary.statementDate || analysis.metadata.statementDate,
+      card,
+    });
+    const bankPayable =
+      analysis.summary.totalDue !== undefined && analysis.summary.totalDue !== null
+        ? String(analysis.summary.totalDue)
+        : analysis.reconciliation.statementTotal !== undefined
+        ? String(analysis.reconciliation.statementTotal)
+        : '';
+
+    setReviewError('');
+    setAllowDuplicateImport(false);
+    setReviewModalData({
+      card,
+      file,
+      analysis,
+      items,
+      // Never silently default ambiguous historical PDFs to the current upload month.
+      billingMonth: suggestion.suggestedMonth || '',
+      suggestionConfidence: suggestion.confidence,
+      suggestionReason: suggestion.reason,
+      cycleStart: suggestion.billingCycleStart || parseDateToIso(analysis.summary.periodStart) || '',
+      cycleEnd: suggestion.billingCycleEnd || parseDateToIso(analysis.summary.periodEnd) || '',
+      statementDate:
+        suggestion.statementDate ||
+        parseDateToIso(analysis.summary.statementDate || analysis.metadata.statementDate) ||
+        '',
+      dueDate: '',
+      bankPayableAmount: bankPayable,
+    });
+  };
+
+  const duplicateCheck = useMemo(() => {
+    if (!reviewModalData || !isValidStatementMonth(reviewModalData.billingMonth)) {
+      return null;
+    }
+    const selectedItems = reviewModalData.items.filter((i) => i.selected);
+    const totalDebits = fromPaise(selectedItems.reduce((acc, i) => acc + toPaise(i.amount), 0));
+    const fingerprint = buildImportFingerprint({
+      cardId: reviewModalData.card.id,
+      statementMonth: reviewModalData.billingMonth,
+      fileName: reviewModalData.file.name,
+      fileSize: reviewModalData.file.size,
+      billingCycleStart: reviewModalData.cycleStart || null,
+      billingCycleEnd: reviewModalData.cycleEnd || null,
+      totalDebits,
+      txCount: selectedItems.length,
+    });
+    return checkDuplicateStatement({
+      cardId: reviewModalData.card.id,
+      statementMonth: reviewModalData.billingMonth,
+      fingerprint,
+      incomingTxs: selectedItems.map((i) => ({
+        date: i.date,
+        description: i.description,
+        amount: i.amount,
+      })),
+      existingBills: uploadedBills,
+      existingTransactions: transactions,
+    });
+  }, [reviewModalData, uploadedBills, transactions]);
 
   const handleFileChange = (cardId: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -159,12 +288,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
         return;
       }
 
-      setReviewModalData({
-        card,
-        file,
-        analysis,
-        items: analysis.items,
-      });
+      initReviewModal(card, file, analysis, analysis.items);
     } catch (err: any) {
       if (err instanceof PdfPasswordError || err?.name === 'PdfPasswordError') {
         setPasswordErrors((prev) => ({
@@ -190,13 +314,27 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   const handleCommitExtracted = async () => {
     if (!reviewModalData) return;
     try {
-      const { card, file, items } = reviewModalData;
+      const { card, file, items, billingMonth, cycleStart, cycleEnd, statementDate, dueDate, bankPayableAmount } =
+        reviewModalData;
       const selected = items.filter((i) => i.selected);
 
-      if (selected.length === 0) {
-        alert('Please select at least one transaction to import.');
+      if (!isValidStatementMonth(billingMonth)) {
+        setReviewError('Please confirm and select a Billing Month (YYYY-MM) before importing this statement.');
         return;
       }
+      if (selected.length === 0) {
+        setReviewError('Please select at least one transaction to import.');
+        return;
+      }
+      if (duplicateCheck?.isExactDuplicateBill && !allowDuplicateImport) {
+        setReviewError(
+          `Duplicate statement detected (${duplicateCheck.matchingBill?.file_name}). Check the override box below only if you intentionally want to import it again.`
+        );
+        return;
+      }
+
+      setIsImporting(true);
+      setReviewError('');
 
       const billId = generateId();
       const rawTransactions = convertToTransactions(
@@ -207,26 +345,34 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       );
 
       if (rawTransactions.length === 0) {
-        alert('Please select at least one transaction to import.');
+        setReviewError('Please select at least one transaction to import.');
         return;
       }
 
-      const statementMonth = deriveStatementMonth(
-        reviewModalData.analysis.summary.periodEnd ||
-          reviewModalData.analysis.metadata.statementDate ||
-          rawTransactions[0]?.date,
-        new Date().toISOString()
-      );
-
+      // Core invariant: every transaction in this statement inherits the parent bill's confirmed Billing Month.
+      // Never independently derive statement_month from t.date!
       const newTransactions: Transaction[] = rawTransactions.map((t) => ({
         ...t,
-        statement_month: deriveStatementMonth(t.date, new Date().toISOString()) || statementMonth,
+        bill_id: billId,
+        amount: fromPaise(toPaise(t.amount)),
+        statement_month: billingMonth,
         payment_status: 'pending',
       }));
 
-      const totalDebits = newTransactions.reduce((acc, t) => acc + t.amount, 0);
+      const totalDebits = fromPaise(newTransactions.reduce((acc, t) => acc + toPaise(t.amount), 0));
       const storagePath = await uploadBillPdfToStorage(billId, card.id, file, adminToken);
+      const fingerprint = buildImportFingerprint({
+        cardId: card.id,
+        statementMonth: billingMonth,
+        fileName: file.name,
+        fileSize: file.size,
+        billingCycleStart: cycleStart || null,
+        billingCycleEnd: cycleEnd || null,
+        totalDebits,
+        txCount: newTransactions.length,
+      });
 
+      const parsedPayable = bankPayableAmount.trim() ? Number(bankPayableAmount) : NaN;
       const billRecord: UploadedBill = {
         id: billId,
         card_id: card.id,
@@ -234,16 +380,27 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
         file_name: file.name,
         file_size: file.size,
         storage_path: storagePath,
-        statement_month: statementMonth,
+        statement_month: billingMonth,
+        billing_cycle_start: cycleStart || undefined,
+        billing_cycle_end: cycleEnd || undefined,
+        statement_date: statementDate || undefined,
+        payment_due_date: dueDate || undefined,
+        statement_payable_amount: !isNaN(parsedPayable) && parsedPayable > 0 ? parsedPayable : undefined,
+        import_fingerprint: fingerprint,
         uploaded_at: new Date().toISOString(),
         total_debits: totalDebits,
         transaction_count: newTransactions.length,
       };
 
-      await onSaveBillRecord(billRecord);
-      await onBatchAddTransactions(newTransactions);
+      await onImportBillAtomic({
+        bill: billRecord,
+        transactions: newTransactions,
+        forceDuplicate: allowDuplicateImport,
+      });
 
-      // Clear file selection
+      // Switch global selector to the imported statement's billing month so user immediately sees it
+      onSelectMonth(billingMonth);
+
       setSelectedFiles((prev) => {
         const updated = { ...prev };
         delete updated[card.id];
@@ -251,10 +408,14 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       });
 
       setReviewModalData(null);
-      triggerSaveToast(`${newTransactions.length} debit transactions added to combined table!`);
+      triggerSaveToast(
+        `${newTransactions.length} debit transactions saved under ${formatBillingMonth(billingMonth)}!`
+      );
     } catch (err: any) {
       console.error('Error committing transactions:', err);
-      alert('Failed to import transactions: ' + (err?.message || String(err)));
+      setReviewError(err?.message || 'Failed to import statement transactions.');
+    } finally {
+      setIsImporting(false);
     }
   };
 
@@ -271,7 +432,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
     );
 
     if (extracted.length === 0) {
-      alert('Could not detect any debit transactions with dates and amounts in the pasted text.');
+      setReviewError('Could not detect any debit transactions with dates and amounts in the pasted text.');
       return;
     }
 
@@ -290,12 +451,12 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       diagnostics: { pages: 1, textItems: lines.length, tables: [], skipped: {}, notes: [] },
     };
 
-    setReviewModalData({
-      card: activeCard,
-      file: new File([pastedText], 'pasted-statement.pdf', { type: 'application/pdf' }),
+    initReviewModal(
+      activeCard,
+      new File([pastedText], 'pasted-statement.pdf', { type: 'application/pdf' }),
       analysis,
-      items: extracted,
-    });
+      extracted
+    );
     setPasteMode(false);
   };
 
@@ -306,7 +467,11 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
     const amountNum = parseFloat(manualAmount.replace(/,/g, ''));
     if (isNaN(amountNum) || amountNum <= 0) {
-      alert('Please enter a valid positive debit amount.');
+      setManualError('Please enter a valid positive debit amount.');
+      return;
+    }
+    if (!isValidStatementMonth(manualBillingMonth)) {
+      setManualError('Please select a valid Billing Month.');
       return;
     }
 
@@ -317,18 +482,22 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       card_id: targetCard.id,
       card_name: `${targetCard.issuer} ${targetCard.card_name}`,
       date: manualDate.trim() || new Date().toLocaleDateString('en-GB'),
+      statement_month: manualBillingMonth,
       description: manualDesc.trim() || 'Manual Debit Expense',
-      amount: amountNum,
+      amount: fromPaise(toPaise(amountNum)),
       cost_to_person_id: assignedPerson ? assignedPerson.id : null,
       cost_to_person_name: assignedPerson ? assignedPerson.name : null,
+      payment_status: 'pending',
       created_at: new Date().toISOString(),
     };
 
+    setManualError('');
     await onBatchAddTransactions([newTx]);
     setIsAddManualModalOpen(false);
     setManualDesc('');
     setManualAmount('');
-    triggerSaveToast('Transaction added and persisted!');
+    onSelectMonth(manualBillingMonth);
+    triggerSaveToast(`Transaction added under ${formatBillingMonth(manualBillingMonth)}!`);
   };
 
   const handleAssignmentChange = async (txId: string, personId: string) => {
@@ -348,9 +517,20 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
     }, 3000);
   };
 
+  // Month-scoped base transactions (strict empty state if global selectedMonth has no records)
+  const monthTransactions = useMemo(() => {
+    if (selectedMonth === 'all') return transactions;
+    return transactions.filter((t) => t.statement_month === selectedMonth);
+  }, [transactions, selectedMonth]);
+
+  const monthBills = useMemo(() => {
+    if (selectedMonth === 'all') return uploadedBills;
+    return uploadedBills.filter((b) => b.statement_month === selectedMonth);
+  }, [uploadedBills, selectedMonth]);
+
   // Filtered and Sorted Combined Transactions
   const processedTransactions = useMemo(() => {
-    let result = [...transactions];
+    let result = [...monthTransactions];
 
     if (filterCard !== 'all') {
       result = result.filter((t) => t.card_id === filterCard);
@@ -391,11 +571,36 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
     });
 
     return result;
-  }, [transactions, filterCard, filterPerson, filterDateSearch, sortField, sortOrder]);
+  }, [monthTransactions, filterCard, filterPerson, filterDateSearch, sortField, sortOrder]);
 
   const totalFilteredAmount = useMemo(() => {
-    return processedTransactions.reduce((sum, t) => sum + t.amount, 0);
+    return fromPaise(processedTransactions.reduce((sum, t) => sum + toPaise(t.amount), 0));
   }, [processedTransactions]);
+
+  const clearImpact = useMemo(() => {
+    let targetTxs: Transaction[] = [];
+    let billCount = 0;
+    if (clearScope === 'month' && isValidStatementMonth(selectedMonth)) {
+      const bIds = new Set(monthBills.map((b) => b.id));
+      billCount = bIds.size;
+      targetTxs = transactions.filter(
+        (t) => t.statement_month === selectedMonth || (t.bill_id && bIds.has(t.bill_id))
+      );
+    } else if (clearScope === 'bill' && clearBillId) {
+      billCount = 1;
+      targetTxs = transactions.filter((t) => t.bill_id === clearBillId);
+    }
+    const smap = computeTransactionSettlements(targetTxs, [], paymentAllocations);
+    const settledCount = targetTxs.filter(
+      (t) => (smap.get(t.id)?.settledPaise || 0) > 0 || t.payment_status === 'paid'
+    ).length;
+    return {
+      txCount: targetTxs.length,
+      billCount,
+      settledCount,
+      totalAmount: fromPaise(targetTxs.reduce((acc, t) => acc + toPaise(t.amount), 0)),
+    };
+  }, [clearScope, clearBillId, selectedMonth, monthBills, transactions, paymentAllocations]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -575,24 +780,34 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
         <div className="p-5 border-b border-slate-200/80 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <h3 className="text-[18px] font-semibold text-slate-900 tracking-tight">
                   Combined Transaction Table
                 </h3>
+                <span className="text-[12px] text-slate-700 font-semibold bg-slate-100 px-2.5 py-0.5 rounded-md">
+                  {selectedMonth === 'all' ? 'All Months' : formatBillingMonth(selectedMonth)}
+                </span>
                 <span className="text-[12px] text-slate-600 font-medium bg-slate-100 px-2 py-0.5 rounded-md">
                   {processedTransactions.length} debits
                 </span>
               </div>
               <p className="text-[12px] font-normal text-slate-500 mt-1">
-                All debit transactions merged from sorted cards. Assign each transaction in the "Cost To" column.
+                Scoped to the header billing month. Every imported statement transaction inherits its parent statement&apos;s billing month.
               </p>
             </div>
 
             <div className="flex items-center gap-2.5">
               <button
                 onClick={() => {
-                  setManualCardId(cards[0]?.id || '');
-                  setManualDate(new Date().toLocaleDateString('en-GB'));
+                  const firstCard = cards[0];
+                  const todayIso = new Date().toISOString().slice(0, 10);
+                  const autoMonth =
+                    deriveManualTxBillingMonth(todayIso, firstCard) ||
+                    (isValidStatementMonth(selectedMonth) ? selectedMonth : getCurrentBillingMonth());
+                  setManualCardId(firstCard?.id || '');
+                  setManualDate(todayIso);
+                  setManualBillingMonth(autoMonth);
+                  setManualError('');
                   setIsAddManualModalOpen(true);
                 }}
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[14px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 transition-colors"
@@ -601,13 +816,19 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 <span>Add Row</span>
               </button>
 
-              {transactions.length > 0 && (
+              {monthTransactions.length > 0 && (
                 <button
-                  onClick={() => setIsClearAllModalOpen(true)}
+                  onClick={() => {
+                    setClearScope(isValidStatementMonth(selectedMonth) ? 'month' : 'bill');
+                    setClearBillId(monthBills[0]?.id || uploadedBills[0]?.id || '');
+                    setConfirmClearWithPayments(false);
+                    setClearError('');
+                    setIsClearModalOpen(true);
+                  }}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[14px] font-medium text-rose-600 hover:bg-rose-50 border border-rose-200/80 transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
-                  <span>Clear All</span>
+                  <span>{selectedMonth === 'all' ? 'Remove Statement' : 'Clear Month'}</span>
                 </button>
               )}
             </div>
@@ -666,12 +887,18 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
         </div>
 
         {/* Combined Table Content */}
-        {transactions.length === 0 ? (
+        {monthTransactions.length === 0 ? (
           <div className="p-12 text-center">
             <FileSpreadsheet className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-            <h4 className="text-[16px] font-semibold text-slate-800">No transactions sorted yet</h4>
-            <p className="text-[13px] font-normal text-slate-500 mt-1 max-w-sm mx-auto">
-              Choose a PDF statement above and click <strong>Sort</strong> to extract debit transactions, or add rows manually.
+            <h4 className="text-[16px] font-semibold text-slate-800">
+              {selectedMonth === 'all'
+                ? 'No transactions sorted yet'
+                : `No transactions recorded for ${formatBillingMonth(selectedMonth)}`}
+            </h4>
+            <p className="text-[13px] font-normal text-slate-500 mt-1 max-w-md mx-auto">
+              {selectedMonth === 'all'
+                ? 'Choose a PDF statement above and click Sort to extract debit transactions, or add rows manually.'
+                : 'Upload a statement whose billing cycle starts in this month, or switch the global billing month selector in the header.'}
             </p>
           </div>
         ) : processedTransactions.length === 0 ? (
@@ -825,6 +1052,133 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   <span>
                     This PDF looks like a {reviewModalData.analysis.detectedBank} statement but was uploaded to {reviewModalData.card.issuer}. Please check you chose the right card.
                   </span>
+                </div>
+              )}
+
+              {/* Billing Month & Cycle Metadata Confirmation Panel */}
+              <div className="mt-3 p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[12px] font-semibold text-slate-800">
+                    Billing Month Confirmation (Applied to Parent Bill & All Transactions)
+                  </div>
+                  <span
+                    className={`text-[11px] font-medium px-2 py-0.5 rounded ${
+                      reviewModalData.suggestionConfidence === 'high'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : reviewModalData.suggestionConfidence === 'medium'
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                    }`}
+                  >
+                    {reviewModalData.suggestionConfidence === 'none'
+                      ? 'Manual selection required'
+                      : `${reviewModalData.suggestionConfidence.toUpperCase()} confidence`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600">{reviewModalData.suggestionReason}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Billing Month *</label>
+                    <select
+                      value={reviewModalData.billingMonth}
+                      onChange={(e) => {
+                        setReviewError('');
+                        setReviewModalData({ ...reviewModalData, billingMonth: e.target.value });
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] font-semibold focus:outline-none focus:ring-1 focus:ring-slate-900 ${
+                        !reviewModalData.billingMonth ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-300'
+                      }`}
+                    >
+                      <option value="">— Select Billing Month —</option>
+                      {billingMonthChoices.map((m) => (
+                        <option key={m} value={m}>
+                          {formatBillingMonth(m)} ({m})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Cycle Start Date</label>
+                    <input
+                      type="date"
+                      value={reviewModalData.cycleStart}
+                      onChange={(e) => setReviewModalData({ ...reviewModalData, cycleStart: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-[12px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Cycle End Date</label>
+                    <input
+                      type="date"
+                      value={reviewModalData.cycleEnd}
+                      onChange={(e) => setReviewModalData({ ...reviewModalData, cycleEnd: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-[12px]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Statement Date</label>
+                    <input
+                      type="date"
+                      value={reviewModalData.statementDate}
+                      onChange={(e) => setReviewModalData({ ...reviewModalData, statementDate: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-[12px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Payment Due Date</label>
+                    <input
+                      type="date"
+                      value={reviewModalData.dueDate}
+                      onChange={(e) => setReviewModalData({ ...reviewModalData, dueDate: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-[12px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Bank Payable Amount (Optional)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="If different from debits"
+                      value={reviewModalData.bankPayableAmount}
+                      onChange={(e) => setReviewModalData({ ...reviewModalData, bankPayableAmount: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-[12px]"
+                    />
+                  </div>
+                </div>
+
+                {/* Duplicate / Overlap Detection Notice */}
+                {duplicateCheck?.isExactDuplicateBill && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-md text-[12px] text-rose-800 space-y-1.5">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>Exact duplicate statement detected: {duplicateCheck.matchingBill?.file_name}</span>
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer text-[11px]">
+                      <input
+                        type="checkbox"
+                        checked={allowDuplicateImport}
+                        onChange={(e) => setAllowDuplicateImport(e.target.checked)}
+                        className="rounded border-rose-300"
+                      />
+                      <span>I understand this statement already exists and want to import a copy anyway.</span>
+                    </label>
+                  </div>
+                )}
+                {!duplicateCheck?.isExactDuplicateBill && duplicateCheck && duplicateCheck.overlappingTxCount > 0 && (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-md text-[12px] text-amber-800">
+                    Overlap notice: {duplicateCheck.overlappingTxCount} transaction(s) match existing rows already imported on this card in another statement. Legitimate repeated purchases inside this same PDF are preserved.
+                  </div>
+                )}
+              </div>
+
+              {reviewError && (
+                <div className="mt-2.5 p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-[12px] text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{reviewError}</span>
                 </div>
               )}
             </div>
@@ -1060,11 +1414,12 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={isImporting}
                     onClick={handleCommitExtracted}
-                    className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-xs"
+                    className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
                   >
                     <Check className="w-4 h-4" />
-                    <span>Import to Combined Table</span>
+                    <span>{isImporting ? 'Saving Atomically...' : 'Confirm & Import Statement'}</span>
                   </button>
                 </div>
               </div>
@@ -1130,13 +1485,24 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
             </div>
 
             <form onSubmit={handleManualAddSubmit} className="mt-4 space-y-4">
+              {manualError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-[12px] text-rose-700">
+                  {manualError}
+                </div>
+              )}
               <div>
                 <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
                   Credit Card *
                 </label>
                 <select
                   value={manualCardId}
-                  onChange={(e) => setManualCardId(e.target.value)}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setManualCardId(nextId);
+                    const nextCard = cards.find((c) => c.id === nextId);
+                    const derived = deriveManualTxBillingMonth(manualDate, nextCard);
+                    if (derived) setManualBillingMonth(derived);
+                  }}
                   required
                   className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 bg-white"
                 >
@@ -1151,13 +1517,18 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
-                    Date *
+                    Transaction Date *
                   </label>
                   <input
-                    type="text"
-                    value={manualDate}
-                    onChange={(e) => setManualDate(e.target.value)}
-                    placeholder="e.g. 14 Oct 2026"
+                    type="date"
+                    value={parseDateToIso(manualDate) || manualDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManualDate(val);
+                      const targetCard = cards.find((c) => c.id === manualCardId);
+                      const derived = deriveManualTxBillingMonth(val, targetCard);
+                      if (derived) setManualBillingMonth(derived);
+                    }}
                     required
                     className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
                   />
@@ -1176,6 +1547,27 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                  Billing Month *
+                </label>
+                <select
+                  value={manualBillingMonth}
+                  onChange={(e) => setManualBillingMonth(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 bg-white"
+                >
+                  {billingMonthChoices.map((m) => (
+                    <option key={m} value={m}>
+                      {formatBillingMonth(m)} ({m})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Auto-selected from card&apos;s billing cycle start day. Change only if needed.
+                </p>
               </div>
 
               <div>
@@ -1230,40 +1622,124 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
         </div>
       )}
 
-      {/* MODAL 4: Clear All Transactions Confirmation Modal */}
-      {isClearAllModalOpen && (
+      {/* MODAL 4: Scoped Clear (Month / Statement Bill) with Impact Preview */}
+      {isClearModalOpen && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
-            <h3 className="text-[16px] font-semibold text-slate-900">Clear All Transactions</h3>
-            <p className="text-[13px] font-normal text-slate-500 mt-2 leading-relaxed">
-              Are you sure you want to remove all {transactions.length} sorted debit transactions from the combined table? This action will reset all table assignments.
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl space-y-4">
+            <h3 className="text-[16px] font-semibold text-slate-900">Remove Scoped Records</h3>
+            <p className="text-[12px] text-slate-600 leading-relaxed">
+              Global history wipe is disabled to protect historical records. Select a specific billing month or uploaded statement to remove.
             </p>
-            <div className="flex items-center justify-end gap-3 mt-6">
+
+            <div className="space-y-2.5 text-[13px]">
+              {isValidStatementMonth(selectedMonth) && (
+                <label className="flex items-center gap-2 p-2.5 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50">
+                  <input
+                    type="radio"
+                    name="clearScope"
+                    checked={clearScope === 'month'}
+                    onChange={() => setClearScope('month')}
+                  />
+                  <span>Selected Month: <strong>{formatBillingMonth(selectedMonth)}</strong></span>
+                </label>
+              )}
+              {(monthBills.length > 0 || uploadedBills.length > 0) && (
+                <label className="flex items-start gap-2 p-2.5 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50">
+                  <input
+                    type="radio"
+                    name="clearScope"
+                    className="mt-1"
+                    checked={clearScope === 'bill'}
+                    onChange={() => setClearScope('bill')}
+                  />
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <span className="font-medium">Single Uploaded Statement</span>
+                    <select
+                      value={clearBillId}
+                      onChange={(e) => {
+                        setClearScope('bill');
+                        setClearBillId(e.target.value);
+                      }}
+                      className="w-full px-2 py-1 text-[12px] border border-slate-300 rounded bg-white"
+                    >
+                      {(monthBills.length > 0 ? monthBills : uploadedBills).map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.card_name} — {b.file_name} ({formatBillingMonth(b.statement_month)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </label>
+              )}
+            </div>
+
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-slate-700 space-y-1">
+              <div className="font-semibold text-slate-900">Impact Preview</div>
+              <div>Statements affected: <strong>{clearImpact.billCount}</strong></div>
+              <div>Transactions affected: <strong>{clearImpact.txCount}</strong> ({formatCurrency(clearImpact.totalAmount)})</div>
+              {clearImpact.settledCount > 0 && (
+                <div className="text-rose-700 font-medium pt-1">
+                  Warning: {clearImpact.settledCount} transaction(s) already have recorded settlements!
+                </div>
+              )}
+            </div>
+
+            {clearImpact.settledCount > 0 && (
+              <label className="flex items-start gap-2 text-[12px] text-rose-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confirmClearWithPayments}
+                  onChange={(e) => setConfirmClearWithPayments(e.target.checked)}
+                  className="mt-0.5 rounded border-rose-300"
+                />
+                <span>I confirm removing settled/paid transactions in this scope.</span>
+              </label>
+            )}
+
+            {clearError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-[12px] text-rose-700">
+                {clearError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setIsClearAllModalOpen(false)}
+                onClick={() => setIsClearModalOpen(false)}
                 className="px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={isClearing}
+                disabled={
+                  isClearing ||
+                  clearImpact.txCount === 0 ||
+                  (clearImpact.settledCount > 0 && !confirmClearWithPayments)
+                }
                 onClick={async () => {
                   try {
                     setIsClearing(true);
-                    await onClearAllTransactions();
-                    setIsClearAllModalOpen(false);
-                    triggerSaveToast('All transactions cleared successfully.');
+                    setClearError('');
+                    const res = await onClearScopedTransactions({
+                      scope: clearScope,
+                      statementMonth: clearScope === 'month' ? selectedMonth : undefined,
+                      billId: clearScope === 'bill' ? clearBillId : undefined,
+                      confirmWithPayments: confirmClearWithPayments,
+                    });
+                    setIsClearModalOpen(false);
+                    triggerSaveToast(
+                      `Removed ${res.deletedTxCount} transaction(s) and ${res.deletedBillCount} statement(s).`
+                    );
                   } catch (err: any) {
-                    console.error(err);
+                    setClearError(err?.message || 'Failed to remove scoped records.');
                   } finally {
                     setIsClearing(false);
                   }
                 }}
                 className="px-4 py-2 text-[14px] font-medium text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
               >
-                {isClearing ? 'Clearing...' : 'Clear All'}
+                {isClearing ? 'Removing...' : 'Confirm Remove'}
               </button>
             </div>
           </div>

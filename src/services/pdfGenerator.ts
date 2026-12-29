@@ -1,13 +1,21 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { CreditCard, Person, Transaction, UploadedBill } from '../types';
+import { CreditCard, PaymentAllocation, PaymentRequest, Person, Transaction, UploadedBill } from '../types';
 import { INTER_REGULAR_B64, INTER_BOLD_B64 } from './interFonts';
 import { buildUpiUri, formatStatementMonth, generateUpiQrDataUrl } from './upi';
+import {
+  computeTransactionSettlements,
+  formatBillingCycleRange,
+  formatBillingMonth,
+  fromPaise,
+  toPaise,
+} from './billingCycle';
 
 export interface CardSummaryRow {
   slNo: number;
   cardId: string;
   cardName: string;
+  billingCycleLabel?: string;
   billDueDate: string;
   payMeOn: string;
   amount: number;
@@ -17,6 +25,15 @@ export interface CardSummaryRow {
   transactions: Transaction[];
 }
 
+export interface PersonPaymentHistoryItem {
+  date: string;
+  scope: string;
+  billingMonth: string;
+  utr: string;
+  status: string;
+  amount: number;
+}
+
 export interface PersonShareData {
   person: Person;
   cardSummaries: CardSummaryRow[];
@@ -24,6 +41,9 @@ export interface PersonShareData {
   totalPending: number;
   totalPaid: number;
   totalPendingApproval: number;
+  statementMonth?: string | null;
+  previousOutstanding?: number;
+  paymentHistory?: PersonPaymentHistoryItem[];
   generationDate: string;
 }
 
@@ -88,12 +108,42 @@ export function formatCurrency(amount: number): string {
   return `₹${formatted}`;
 }
 
+export interface BuildPersonShareOptions {
+  statementMonth?: string | null;
+  allocations?: PaymentAllocation[];
+  bills?: UploadedBill[];
+  previousOutstanding?: number;
+  paymentRequests?: PaymentRequest[];
+}
+
 export function buildPersonShareData(
   person: Person,
   allCards: CreditCard[],
-  allTransactions: Transaction[]
+  allTransactions: Transaction[],
+  options?: BuildPersonShareOptions
 ): PersonShareData {
-  const personTransactions = allTransactions.filter((tx) => tx.cost_to_person_id === person.id);
+  const monthFilter = options?.statementMonth || null;
+  const allocations = options?.allocations || [];
+  const bills = options?.bills || [];
+  const paymentRequests = options?.paymentRequests || [];
+
+  const allPersonTxs = allTransactions.filter((tx) => tx.cost_to_person_id === person.id);
+  const allSettlementMap = computeTransactionSettlements(allPersonTxs, paymentRequests, allocations);
+
+  const personTransactions = monthFilter
+    ? allPersonTxs.filter((tx) => tx.statement_month === monthFilter)
+    : allPersonTxs;
+
+  let previousOutstanding = options?.previousOutstanding;
+  if (previousOutstanding === undefined && monthFilter) {
+    let prevPaise = 0;
+    for (const tx of allPersonTxs) {
+      if (tx.statement_month && tx.statement_month < monthFilter) {
+        prevPaise += allSettlementMap.get(tx.id)?.outstandingPaise || 0;
+      }
+    }
+    previousOutstanding = fromPaise(prevPaise);
+  }
 
   const cardMap = new Map<string, Transaction[]>();
   personTransactions.forEach((tx) => {
@@ -102,12 +152,13 @@ export function buildPersonShareData(
     cardMap.set(tx.card_id, list);
   });
 
+  const billById = new Map(bills.map((b) => [b.id, b]));
   const cardSummaries: CardSummaryRow[] = [];
   let slNo = 1;
-  let grandTotal = 0;
-  let totalPending = 0;
-  let totalPaid = 0;
-  let totalPendingApproval = 0;
+  let grandTotalPaise = 0;
+  let totalPendingPaise = 0;
+  let totalPaidPaise = 0;
+  let totalPendingApprovalPaise = 0;
 
   cardMap.forEach((txList, cardId) => {
     const card = allCards.find((c) => c.id === cardId);
@@ -117,41 +168,87 @@ export function buildPersonShareData(
     const billDue = card ? card.bill_due_date : '11th of month';
     const payMeOn = calculatePayMeOnDate(billDue);
 
-    const cardTotal = txList.reduce((sum, item) => sum + item.amount, 0);
-    const cardPaid = txList
-      .filter((t) => t.payment_status === 'paid')
-      .reduce((s, t) => s + t.amount, 0);
-    const cardPendingApproval = txList
-      .filter((t) => t.payment_status === 'pending_approval')
-      .reduce((s, t) => s + t.amount, 0);
-    const cardPending = Math.max(0, cardTotal - cardPaid - cardPendingApproval);
+    const sampleBill = txList.map((t) => (t.bill_id ? billById.get(t.bill_id) : undefined)).find(Boolean);
+    const billingCycleLabel =
+      sampleBill?.billing_cycle_start && sampleBill?.billing_cycle_end
+        ? formatBillingCycleRange(sampleBill.billing_cycle_start, sampleBill.billing_cycle_end)
+        : undefined;
+
+    let cardTotalPaise = 0;
+    let cardPaidPaise = 0;
+    let cardPendingApprovalPaise = 0;
+    let cardPendingPaise = 0;
+
+    txList.forEach((t) => {
+      const detail = allSettlementMap.get(t.id);
+      const amtPaise = detail ? detail.amountPaise : toPaise(t.amount);
+      const settledPaise = detail ? detail.settledPaise : t.payment_status === 'paid' ? amtPaise : 0;
+      const outstandingPaise = detail ? detail.outstandingPaise : Math.max(0, amtPaise - settledPaise);
+      const awaitingPaise = detail
+        ? detail.pendingApprovalPaise
+        : t.payment_status === 'pending_approval'
+        ? outstandingPaise
+        : 0;
+      const pendingCollectionPaise = Math.max(0, outstandingPaise - awaitingPaise);
+      cardTotalPaise += amtPaise;
+      cardPaidPaise += settledPaise;
+      cardPendingApprovalPaise += awaitingPaise;
+      cardPendingPaise += pendingCollectionPaise;
+    });
 
     cardSummaries.push({
       slNo: slNo++,
       cardId,
       cardName: cardDisplayName,
+      billingCycleLabel,
       billDueDate: billDue,
       payMeOn,
-      amount: cardTotal,
-      pendingAmount: cardPending,
-      paidAmount: cardPaid,
-      pendingApprovalAmount: cardPendingApproval,
+      amount: fromPaise(cardTotalPaise),
+      pendingAmount: fromPaise(cardPendingPaise),
+      paidAmount: fromPaise(cardPaidPaise),
+      pendingApprovalAmount: fromPaise(cardPendingApprovalPaise),
       transactions: txList,
     });
 
-    grandTotal += cardTotal;
-    totalPending += cardPending;
-    totalPaid += cardPaid;
-    totalPendingApproval += cardPendingApproval;
+    grandTotalPaise += cardTotalPaise;
+    totalPendingPaise += cardPendingPaise;
+    totalPaidPaise += cardPaidPaise;
+    totalPendingApprovalPaise += cardPendingApprovalPaise;
   });
+
+  const paymentHistory: PersonPaymentHistoryItem[] = paymentRequests
+    .filter((r) => {
+      if (r.person_id !== person.id) return false;
+      if (monthFilter && r.statement_month && r.statement_month !== monthFilter) return false;
+      return true;
+    })
+    .slice(0, 12)
+    .map((r) => ({
+      date: r.payment_date || (r.resolved_at || r.created_at || '').slice(0, 10),
+      scope: r.card_name || 'All Cards',
+      billingMonth: r.statement_month ? formatBillingMonth(r.statement_month) : 'Multi-month',
+      utr: r.utr_reference || '-',
+      status:
+        r.status === 'approved'
+          ? 'Approved'
+          : r.status === 'direct_paid'
+          ? 'Paid (Direct)'
+          : r.status === 'rejected'
+          ? 'Rejected'
+          : 'Awaiting Approval',
+      amount: Number(r.amount || 0),
+    }));
 
   return {
     person,
     cardSummaries,
-    grandTotal,
-    totalPending,
-    totalPaid,
-    totalPendingApproval,
+    grandTotal: fromPaise(grandTotalPaise),
+    totalPending: fromPaise(totalPendingPaise),
+    totalPaid: fromPaise(totalPaidPaise),
+    totalPendingApproval: fromPaise(totalPendingApprovalPaise),
+    statementMonth: monthFilter,
+    previousOutstanding: previousOutstanding || 0,
+    paymentHistory,
     generationDate: new Date().toLocaleDateString('en-GB', {
       day: '2-digit',
       month: 'short',
@@ -252,14 +349,27 @@ export async function generatePersonSharePdf(
   doc.setFontSize(9.5);
   doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
   doc.text(`Date: ${data.generationDate}`, pageWidth - margin, currentY + 12, { align: 'right' });
-  doc.text('Status: Verified Credit Card Debits', pageWidth - margin, currentY + 24, { align: 'right' });
+  doc.text(
+    data.statementMonth
+      ? `Billing Month: ${formatBillingMonth(data.statementMonth)}`
+      : 'Billing Scope: All Months',
+    pageWidth - margin,
+    currentY + 24,
+    { align: 'right' }
+  );
 
   currentY += 42;
 
   doc.setFont('Inter', 'bold');
   doc.setFontSize(20);
   doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
-  doc.text('Credit Card Expense Statement', margin, currentY);
+  doc.text(
+    data.statementMonth
+      ? `Expense Statement · ${formatBillingMonth(data.statementMonth)}`
+      : 'Credit Card Expense Statement',
+    margin,
+    currentY
+  );
 
   currentY += 12;
   doc.setDrawColor(colorBorder[0], colorBorder[1], colorBorder[2]);
@@ -298,7 +408,7 @@ export async function generatePersonSharePdf(
   ].filter(Boolean);
   doc.text(contactParts.join('  |  ') || 'Member Statement', leftX, currentY + 51);
   doc.text(
-    `Paid: ${formatCurrency(data.totalPaid)}   |   Pending: ${formatCurrency(data.totalPending)}`,
+    `Settled: ${formatCurrency(data.totalPaid)}   |   Awaiting: ${formatCurrency(data.totalPendingApproval)}   |   Pending: ${formatCurrency(data.totalPending)}`,
     leftX,
     currentY + 65
   );
@@ -327,11 +437,30 @@ export async function generatePersonSharePdf(
   doc.setFont('Inter', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(colorSecondary[0], colorSecondary[1], colorSecondary[2]);
-  doc.text(`Grand Total: ${formatCurrency(data.grandTotal)}`, rightX, currentY + 60, {
+  doc.text(`Month Total: ${formatCurrency(data.grandTotal)}`, rightX, currentY + 60, {
     align: 'right',
   });
 
-  currentY += cardHeight + 22;
+  currentY += cardHeight + 12;
+
+  if ((data.previousOutstanding || 0) > 0) {
+    doc.setFillColor(254, 243, 199);
+    doc.roundedRect(margin, currentY, contentWidth, 24, 4, 4, 'F');
+    doc.setDrawColor(245, 158, 11);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(margin, currentY, contentWidth, 24, 4, 4, 'S');
+    doc.setFont('Inter', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(146, 64, 14);
+    doc.text(
+      `Previous Months Outstanding (shown separately — not included above): ${formatCurrency(data.previousOutstanding || 0)}`,
+      margin + 12,
+      currentY + 15
+    );
+    currentY += 32;
+  } else {
+    currentY += 10;
+  }
 
   /* ========================================================
      3. PAYMENT SUMMARY TABLE
@@ -343,19 +472,22 @@ export async function generatePersonSharePdf(
 
   currentY += 8;
 
-  const summaryHead = [['Sl No', 'Card Name', 'Due Date', 'Pay Me On', 'Status', 'Amount']];
+  const summaryHead = [['Sl No', 'Card / Billing Cycle', 'Due Date', 'Pay Me On', 'Status', 'Amount']];
   const summaryBody = data.cardSummaries.map((item) => {
     const statusLabel =
       item.pendingAmount <= 0 && item.pendingApprovalAmount <= 0
-        ? 'Paid'
+        ? 'Fully Settled'
         : item.pendingApprovalAmount > 0 && item.pendingAmount <= 0
         ? 'Awaiting Approval'
         : item.paidAmount > 0
-        ? `Pending (${formatCurrency(item.pendingAmount)})`
-        : 'Pending';
+        ? `Partial (${formatCurrency(item.pendingAmount)} due)`
+        : 'Unpaid';
+    const cardLabel = item.billingCycleLabel
+      ? `${item.cardName}\n(${item.billingCycleLabel})`
+      : item.cardName;
     return [
       item.slNo.toString(),
-      item.cardName,
+      cardLabel,
       item.billDueDate,
       item.payMeOn,
       statusLabel,
@@ -631,6 +763,53 @@ export async function generatePersonSharePdf(
   });
 
   /* ========================================================
+     5B. PAYMENT HISTORY (WHEN PRESENT)
+  ======================================================== */
+  if (data.paymentHistory && data.paymentHistory.length > 0) {
+    if (currentY > pageHeight - 130) {
+      doc.addPage();
+      currentY = margin;
+    }
+    doc.setFont('Inter', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(colorPrimary[0], colorPrimary[1], colorPrimary[2]);
+    doc.text('Settlement & Payment History', margin, currentY);
+    currentY += 8;
+
+    autoTable(doc, {
+      startY: currentY,
+      head: [['Date', 'Scope', 'Billing Month', 'UTR / Ref', 'Status', 'Amount']],
+      body: data.paymentHistory.map((p) => [
+        p.date || '-',
+        p.scope,
+        p.billingMonth,
+        p.utr,
+        p.status,
+        formatCurrency(p.amount),
+      ]),
+      theme: 'plain',
+      margin: { left: margin, right: margin },
+      styles: {
+        font: 'Inter',
+        fontSize: 8,
+        cellPadding: 5,
+        textColor: [30, 41, 55],
+        lineColor: [226, 232, 240],
+        lineWidth: 0.5,
+      },
+      headStyles: {
+        fillColor: [241, 245, 249],
+        textColor: [15, 23, 42],
+        fontStyle: 'bold',
+      },
+      columnStyles: {
+        5: { halign: 'right', fontStyle: 'bold' },
+      },
+    });
+    currentY = (doc as any).lastAutoTable.finalY + 16;
+  }
+
+  /* ========================================================
      6. FOOTER SECTION
   ======================================================== */
   const totalPages = doc.getNumberOfPages();
@@ -687,13 +866,46 @@ export async function generateFullCardStatementPdf(params: {
   doc.setTextColor(100, 116, 139);
   const monthLabel = formatStatementMonth(params.bill.statement_month);
   doc.text(
-    `Statement Month: ${monthLabel}  |  Source File: ${params.bill.file_name}  |  Transactions: ${params.transactions.length}`,
+    `Billing Month: ${monthLabel}  |  Source File: ${params.bill.file_name}  |  Transactions: ${params.transactions.length}`,
     margin,
     y
   );
 
+  const cycleParts: string[] = [];
+  if (params.bill.billing_cycle_start && params.bill.billing_cycle_end) {
+    cycleParts.push(
+      `Billing Cycle: ${formatBillingCycleRange(params.bill.billing_cycle_start, params.bill.billing_cycle_end)}`
+    );
+  }
+  if (params.bill.statement_date) {
+    cycleParts.push(`Statement Date: ${params.bill.statement_date}`);
+  }
+  if (params.bill.payment_due_date) {
+    cycleParts.push(`Due Date: ${params.bill.payment_due_date}`);
+  }
+  if (cycleParts.length > 0) {
+    y += 14;
+    doc.setFontSize(8.5);
+    doc.text(cycleParts.join('  |  '), margin, y);
+  }
+
+  const total = fromPaise(params.transactions.reduce((s, t) => s + toPaise(t.amount), 0));
+  if (
+    params.bill.statement_payable_amount !== undefined &&
+    params.bill.statement_payable_amount !== null &&
+    Math.abs(toPaise(params.bill.statement_payable_amount) - toPaise(total)) > 1
+  ) {
+    y += 14;
+    doc.setTextColor(180, 83, 9);
+    doc.text(
+      `Bank Statement Payable Amount: ${formatCurrency(params.bill.statement_payable_amount)}  (Sum of Debits: ${formatCurrency(total)})`,
+      margin,
+      y
+    );
+    doc.setTextColor(100, 116, 139);
+  }
+
   y += 18;
-  const total = params.transactions.reduce((s, t) => s + Number(t.amount || 0), 0);
 
   autoTable(doc, {
     startY: y,

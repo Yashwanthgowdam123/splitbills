@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { DashboardView } from './components/DashboardView';
 import { CreditCardsView } from './components/CreditCardsView';
 import { MonthlyRecordsView } from './components/MonthlyRecordsView';
+import { CalendarView } from './components/CalendarView';
 import { PeopleView } from './components/PeopleView';
 import { BillSortingView } from './components/BillSortingView';
 import { MyShareView } from './components/MyShareView';
@@ -16,9 +17,11 @@ import { LoginView } from './components/LoginView';
 import {
   ActiveTab,
   AppSettings,
+  BillingMonthRecord,
   CreditCard,
   LoginLog,
   NotificationLog,
+  PaymentAllocation,
   PaymentRequest,
   Person,
   PortalSession,
@@ -34,8 +37,12 @@ import {
   saveTransactionsBatch,
   updateTransactionAssignment,
   deleteTransaction,
-  clearAllTransactions,
+  clearScopedTransactions,
   saveUploadedBill,
+  deleteUploadedBill,
+  importBillAtomic,
+  recordSettlementPayment,
+  updateBillingMonthStatus,
   saveAppSettingsToDb,
   getDefaultAppSettings,
   recheckSupabaseConnection,
@@ -47,6 +54,7 @@ import {
   pingAuthSession,
   logoutAuthSession,
 } from './services/adminLock';
+import { getCurrentBillingMonth, isValidStatementMonth, shiftBillingMonth } from './services/billingCycle';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 const VALID_TABS: ActiveTab[] = [
@@ -99,12 +107,33 @@ export default function App() {
   }, []);
 
   const [selectedSharePersonId, setSelectedSharePersonId] = useState<string | undefined>(undefined);
+  const [toastError, setToastError] = useState<string | null>(null);
+
+  // Global Billing Month UI Preference (never auth tokens)
+  const [selectedMonth, setSelectedMonthState] = useState<string>(() => {
+    if (typeof window === 'undefined') return getCurrentBillingMonth();
+    try {
+      const saved = localStorage.getItem('splitbills_selected_month');
+      if (saved === 'all' || isValidStatementMonth(saved)) return saved;
+    } catch {}
+    return getCurrentBillingMonth();
+  });
+
+  const setSelectedMonth = useCallback((month: string) => {
+    const clean = month === 'all' || isValidStatementMonth(month) ? month : getCurrentBillingMonth();
+    setSelectedMonthState(clean);
+    try {
+      localStorage.setItem('splitbills_selected_month', clean);
+    } catch {}
+  }, []);
 
   const [cards, setCards] = useState<CreditCard[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [uploadedBills, setUploadedBills] = useState<UploadedBill[]>([]);
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
+  const [paymentAllocations, setPaymentAllocations] = useState<PaymentAllocation[]>([]);
+  const [billingMonths, setBillingMonths] = useState<BillingMonthRecord[]>([]);
   const [loginLogs, setLoginLogs] = useState<LoginLog[]>([]);
   const [notificationLogs, setNotificationLogs] = useState<NotificationLog[]>([]);
   const [appSettings, setAppSettings] = useState<AppSettings>(() => getDefaultAppSettings());
@@ -116,6 +145,35 @@ export default function App() {
   const [dbHealthy, setDbHealthy] = useState(true);
   const [dbErrors, setDbErrors] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+
+  const showErrorToast = useCallback((msg: string) => {
+    setToastError(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastError) return;
+    const t = setTimeout(() => setToastError(null), 7000);
+    return () => clearTimeout(t);
+  }, [toastError]);
+
+  const availableBillingMonths = useMemo(() => {
+    const set = new Set<string>();
+    const cur = getCurrentBillingMonth();
+    // Include recent window around current month so admins can easily browse/upload
+    for (let i = -3; i <= 1; i++) {
+      set.add(shiftBillingMonth(cur, i));
+    }
+    uploadedBills.forEach((b) => {
+      if (isValidStatementMonth(b.statement_month)) set.add(b.statement_month);
+    });
+    transactions.forEach((t) => {
+      if (isValidStatementMonth(t.statement_month)) set.add(t.statement_month);
+    });
+    billingMonths.forEach((bm) => {
+      if (isValidStatementMonth(bm.statement_month)) set.add(bm.statement_month);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [uploadedBills, transactions, billingMonths]);
 
   // Instructions Modal state (Shows once per Admin sign-in session)
   const [isInstructionsOpen, setIsInstructionsOpen] = useState(false);
@@ -139,6 +197,8 @@ export default function App() {
     setUploadedBills(state.bills);
     setTransactions(state.transactions);
     setPaymentRequests(state.paymentRequests);
+    setPaymentAllocations(state.paymentAllocations || []);
+    setBillingMonths(state.billingMonths || []);
     setLoginLogs(state.loginLogs);
     setNotificationLogs(state.notificationLogs);
     setAppSettings(state.settings);
@@ -161,6 +221,8 @@ export default function App() {
     setTransactions([]);
     setUploadedBills([]);
     setPaymentRequests([]);
+    setPaymentAllocations([]);
+    setBillingMonths([]);
     setLoginLogs([]);
     setNotificationLogs([]);
     if (reason === 'idle_timeout') {
@@ -187,7 +249,14 @@ export default function App() {
           clearSessionState(err?.reason || (err?.status === 401 ? 'idle_timeout' : undefined));
           return;
         }
-        console.error('Live DB workspace fetch error:', err);
+        if (
+          isBackgroundPoll &&
+          (err?.status === 502 || err?.status === 503 || err?.status === 504)
+        ) {
+          console.warn('Transient background workspace poll failure:', err?.message || err);
+        } else {
+          console.error('Live DB workspace fetch error:', err);
+        }
       } finally {
         if (showSpinner) setIsLoading(false);
       }
@@ -396,7 +465,7 @@ export default function App() {
       await updateTransactionAssignment(txId, personId, personName, token);
     } catch (err) {
       await refreshWorkspace(false, token);
-      alert((err as Error)?.message || 'Failed to save assignment to database.');
+      showErrorToast((err as Error)?.message || 'Failed to save assignment to database.');
     }
   };
 
@@ -407,17 +476,70 @@ export default function App() {
     await refreshWorkspace(false, token);
   };
 
-  const handleClearAllTransactions = async () => {
+  const handleClearScopedTransactions = async (params: {
+    scope: 'month' | 'bill' | 'all';
+    statementMonth?: string;
+    billId?: string;
+    confirmWithPayments?: boolean;
+    confirmText?: string;
+  }) => {
     const token = adminTokenRef.current;
     if (!token) throw new Error('Admin authentication required.');
-    await clearAllTransactions(token);
+    const res = await clearScopedTransactions(params, token);
     await refreshWorkspace(false, token);
+    return res;
   };
 
   const handleSaveBillRecord = async (bill: UploadedBill) => {
     const token = adminTokenRef.current;
     if (!token) throw new Error('Admin authentication required.');
     await saveUploadedBill(bill, token);
+    await refreshWorkspace(false, token);
+  };
+
+  const handleImportBillAtomic = async (params: {
+    bill: UploadedBill;
+    transactions: Transaction[];
+    forceDuplicate?: boolean;
+  }) => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    const res = await importBillAtomic(params, token);
+    await refreshWorkspace(false, token);
+    return res;
+  };
+
+  const handleDeleteBill = async (billId: string, confirmWithPayments = false) => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await deleteUploadedBill(billId, token, { confirmWithPayments });
+    await refreshWorkspace(false, token);
+  };
+
+  const handleRecordSettlement = async (params: {
+    personId: string;
+    cardId?: string | null;
+    statementMonth?: string | null;
+    amount?: number;
+    entryType?: 'payment' | 'reversal';
+    paymentDate?: string;
+    utrReference?: string;
+    note?: string;
+  }) => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await recordSettlementPayment(params, token);
+    await refreshWorkspace(false, token);
+  };
+
+  const handleUpdateBillingMonthStatus = async (params: {
+    statementMonth: string;
+    status: 'open' | 'archived';
+    notes?: string;
+  }) => {
+    const token = adminTokenRef.current;
+    if (!token) throw new Error('Admin authentication required.');
+    await updateBillingMonthStatus(params, token);
     await refreshWorkspace(false, token);
   };
 
@@ -481,6 +603,10 @@ export default function App() {
     cardId?: string;
     statementMonth?: string;
     targetStatus: 'paid' | 'pending';
+    amount?: number;
+    paymentDate?: string;
+    utrReference?: string;
+    note?: string;
   }) => {
     const token = adminTokenRef.current;
     if (!token) throw new Error('Admin authentication required.');
@@ -497,7 +623,7 @@ export default function App() {
     });
     const data = await res.json();
     if (!res.ok) {
-      alert(data.error || 'Failed to update payment status.');
+      showErrorToast(data.error || 'Failed to update payment status.');
       return;
     }
     await refreshWorkspace(false, token);
@@ -517,7 +643,7 @@ export default function App() {
     });
     const data = await res.json();
     if (!res.ok) {
-      alert(data.error || 'Failed to approve request.');
+      showErrorToast(data.error || 'Failed to approve request.');
       return;
     }
     await refreshWorkspace(false, token);
@@ -538,7 +664,7 @@ export default function App() {
     });
     const data = await res.json();
     if (!res.ok) {
-      alert(data.error || 'Failed to reject request.');
+      showErrorToast(data.error || 'Failed to reject request.');
       return;
     }
     await refreshWorkspace(false, token);
@@ -646,6 +772,9 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
         <Header
           activeTab={activeTab}
+          selectedMonth={selectedMonth}
+          availableMonths={availableBillingMonths}
+          onSelectMonth={setSelectedMonth}
           isSupabaseConnected={isSupabaseConnected}
           dbHealthy={dbHealthy}
           pendingAlertsCount={pendingAlertsCount}
@@ -655,6 +784,23 @@ export default function App() {
           onNavigateSettings={() => setActiveTab('settings')}
           onOpenInstructions={() => setIsInstructionsOpen(true)}
         />
+
+        {toastError && (
+          <div className="mx-8 mt-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-3 text-[12px] text-rose-900">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span className="truncate">{toastError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToastError(null)}
+              className="p-1 text-rose-600 hover:bg-rose-100 rounded-md shrink-0"
+              aria-label="Dismiss error"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {isSupabaseConnected && !dbHealthy && dbErrors.length > 0 && activeTab !== 'settings' && (
           <div className="mx-8 mt-6 p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-4 text-[12px] text-amber-900">
@@ -690,6 +836,12 @@ export default function App() {
                   transactions={transactions}
                   uploadedBills={uploadedBills}
                   paymentRequests={paymentRequests}
+                  paymentAllocations={paymentAllocations}
+                  billingMonths={billingMonths}
+                  appSettings={appSettings}
+                  adminEmail={adminEmail || appSettings.admin_email}
+                  selectedMonth={selectedMonth}
+                  onSelectMonth={setSelectedMonth}
                   onNavigateTab={setActiveTab}
                   onSelectPersonForShare={(pid) => setSelectedSharePersonId(pid)}
                 />
@@ -709,7 +861,32 @@ export default function App() {
                   people={people}
                   transactions={transactions}
                   uploadedBills={uploadedBills}
+                  paymentRequests={paymentRequests}
+                  paymentAllocations={paymentAllocations}
+                  billingMonths={billingMonths}
+                  appSettings={appSettings}
+                  adminEmail={adminEmail || appSettings.admin_email}
+                  selectedMonth={selectedMonth}
+                  availableMonths={availableBillingMonths}
+                  adminToken={adminToken}
+                  onSelectMonth={setSelectedMonth}
                   onDirectMarkPaid={handleDirectMarkPaid}
+                  onRecordSettlement={handleRecordSettlement}
+                  onUpdateBillingMonthStatus={handleUpdateBillingMonthStatus}
+                  onDeleteBill={handleDeleteBill}
+                  onRefreshWorkspace={() => refreshWorkspace(false)}
+                />
+              )}
+
+              {activeTab === 'calendar' && (
+                <CalendarView
+                  cards={cards}
+                  people={people}
+                  transactions={transactions}
+                  appSettings={appSettings}
+                  adminEmail={adminEmail || appSettings.admin_email}
+                  selectedMonth={selectedMonth}
+                  onNavigateSettings={() => setActiveTab('settings')}
                 />
               )}
 
@@ -729,11 +906,17 @@ export default function App() {
                   cards={cards}
                   people={people}
                   transactions={transactions}
+                  uploadedBills={uploadedBills}
+                  paymentAllocations={paymentAllocations}
+                  selectedMonth={selectedMonth}
+                  availableMonths={availableBillingMonths}
+                  onSelectMonth={setSelectedMonth}
                   onUpdateTransactionAssignment={handleUpdateAssignment}
                   onBatchAddTransactions={handleBatchAddTransactions}
                   onDeleteTransaction={handleDeleteTransaction}
-                  onClearAllTransactions={handleClearAllTransactions}
+                  onClearScopedTransactions={handleClearScopedTransactions}
                   onSaveBillRecord={handleSaveBillRecord}
+                  onImportBillAtomic={handleImportBillAtomic}
                   adminToken={adminToken}
                 />
               )}
@@ -743,6 +926,10 @@ export default function App() {
                   cards={cards}
                   people={people}
                   transactions={transactions}
+                  uploadedBills={uploadedBills}
+                  paymentRequests={paymentRequests}
+                  paymentAllocations={paymentAllocations}
+                  selectedMonth={selectedMonth}
                   appSettings={appSettings}
                   initialPersonId={selectedSharePersonId}
                   onDirectMarkPaid={handleDirectMarkPaid}
@@ -757,6 +944,8 @@ export default function App() {
                   notificationLogs={notificationLogs}
                   people={people}
                   cards={cards}
+                  selectedMonth={selectedMonth}
+                  availableMonths={availableBillingMonths}
                   appSettings={appSettings}
                   onApproveRequest={handleApproveRequest}
                   onRejectRequest={handleRejectRequest}
@@ -770,6 +959,7 @@ export default function App() {
 
               {activeTab === 'settings' && (
                 <SettingsView
+                  people={people}
                   onRefreshAllData={() => loadAllData()}
                   isSupabaseConnected={isSupabaseConnected}
                   dbHealthy={dbHealthy}

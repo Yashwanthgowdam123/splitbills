@@ -89,10 +89,12 @@ CREATE TABLE IF NOT EXISTS public.cards (
     network TEXT NOT NULL,
     bill_due_date TEXT NOT NULL,
     statement_date TEXT NOT NULL,
+    billing_day INT CHECK (billing_day IS NULL OR (billing_day >= 1 AND billing_day <= 31)),
     last_4_digits TEXT,
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.cards ADD COLUMN IF NOT EXISTS billing_day INT;
 
 -- 2. People Table (with email & WhatsApp columns)
 CREATE TABLE IF NOT EXISTS public.people (
@@ -121,11 +123,23 @@ CREATE TABLE IF NOT EXISTS public.uploaded_bills (
     file_size BIGINT,
     storage_path TEXT,
     statement_month TEXT,
+    billing_cycle_start TEXT,
+    billing_cycle_end TEXT,
+    statement_date TEXT,
+    payment_due_date TEXT,
+    statement_payable_amount NUMERIC(12, 2),
+    import_fingerprint TEXT,
     total_debits NUMERIC(12, 2) DEFAULT 0,
     transaction_count INT DEFAULT 0,
     uploaded_at TIMESTAMPTZ DEFAULT now()
 );
 ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS statement_month TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS billing_cycle_start TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS billing_cycle_end TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS statement_date TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS payment_due_date TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS statement_payable_amount NUMERIC(12, 2);
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS import_fingerprint TEXT;
 
 -- 4. Transactions Table (with statement_month & payment tracking)
 CREATE TABLE IF NOT EXISTS public.transactions (
@@ -170,11 +184,36 @@ CREATE TABLE IF NOT EXISTS public.payment_requests (
     transaction_ids JSONB DEFAULT '[]'::jsonb,
     utr_reference TEXT,
     note TEXT,
+    payment_date TIMESTAMPTZ,
+    is_partial BOOLEAN DEFAULT false,
     status TEXT NOT NULL DEFAULT 'pending_approval',
     rejection_reason TEXT,
     created_at TIMESTAMPTZ DEFAULT now(),
     resolved_at TIMESTAMPTZ,
     resolved_by TEXT
+);
+ALTER TABLE public.payment_requests ADD COLUMN IF NOT EXISTS payment_date TIMESTAMPTZ;
+ALTER TABLE public.payment_requests ADD COLUMN IF NOT EXISTS is_partial BOOLEAN DEFAULT false;
+
+-- 6b. Payment Allocations Table (Partial & Multi-Card Settlement Audit Ledger)
+CREATE TABLE IF NOT EXISTS public.payment_allocations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payment_request_id UUID NOT NULL REFERENCES public.payment_requests(id) ON DELETE CASCADE,
+    transaction_id UUID NOT NULL REFERENCES public.transactions(id) ON DELETE CASCADE,
+    person_id UUID REFERENCES public.people(id) ON DELETE CASCADE,
+    statement_month TEXT NOT NULL,
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+    allocation_type TEXT NOT NULL DEFAULT 'payment' CHECK (allocation_type IN ('payment', 'reversal')),
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 6c. Billing Months Lifecycle Table
+CREATE TABLE IF NOT EXISTS public.billing_months (
+    statement_month TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'partially_settled', 'settled', 'archived')),
+    archived_at TIMESTAMPTZ,
+    notes TEXT,
+    updated_at TIMESTAMPTZ DEFAULT now()
 );
 
 -- 7. User Access Tokens Table (Custom Token + Temp Code Email Auth)
@@ -292,5 +331,94 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to app_settings') THEN
     CREATE POLICY "Allow public full access to app_settings" ON public.app_settings FOR ALL USING (true) WITH CHECK (true);
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to payment_allocations') THEN
+    CREATE POLICY "Allow public full access to payment_allocations" ON public.payment_allocations FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to billing_months') THEN
+    CREATE POLICY "Allow public full access to billing_months" ON public.billing_months FOR ALL USING (true) WITH CHECK (true);
+  END IF;
 END $$;
+
+ALTER TABLE public.payment_allocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.billing_months ENABLE ROW LEVEL SECURITY;
+
+-- Performance & integrity indexes (idempotent)
+CREATE INDEX IF NOT EXISTS idx_uploaded_bills_card_month ON public.uploaded_bills (card_id, statement_month);
+CREATE INDEX IF NOT EXISTS idx_uploaded_bills_fingerprint ON public.uploaded_bills (import_fingerprint);
+CREATE INDEX IF NOT EXISTS idx_transactions_statement_month ON public.transactions (statement_month);
+CREATE INDEX IF NOT EXISTS idx_transactions_bill_id ON public.transactions (bill_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_card_month ON public.transactions (card_id, statement_month);
+CREATE INDEX IF NOT EXISTS idx_payment_requests_person_month ON public.payment_requests (person_id, statement_month);
+CREATE INDEX IF NOT EXISTS idx_payment_allocations_tx_id ON public.payment_allocations (transaction_id);
+CREATE INDEX IF NOT EXISTS idx_payment_allocations_month ON public.payment_allocations (statement_month);
+CREATE INDEX IF NOT EXISTS idx_payment_allocations_request ON public.payment_allocations (payment_request_id);
+`;
+
+export const BILLING_LEDGER_MIGRATION_SQL = `-- SplitBills Additive, Idempotent Billing Ledger Migration
+-- Safe to run on existing databases (no DROP, no TRUNCATE, preserves all records)
+
+ALTER TABLE public.cards ADD COLUMN IF NOT EXISTS billing_day INT;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'cards_billing_day_range'
+  ) THEN
+    ALTER TABLE public.cards
+      ADD CONSTRAINT cards_billing_day_range
+      CHECK (billing_day IS NULL OR (billing_day >= 1 AND billing_day <= 31));
+  END IF;
+END $$;
+
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS statement_month TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS billing_cycle_start TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS billing_cycle_end TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS statement_date TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS payment_due_date TEXT;
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS statement_payable_amount NUMERIC(12, 2);
+ALTER TABLE public.uploaded_bills ADD COLUMN IF NOT EXISTS import_fingerprint TEXT;
+
+ALTER TABLE public.payment_requests ADD COLUMN IF NOT EXISTS payment_date TIMESTAMPTZ;
+ALTER TABLE public.payment_requests ADD COLUMN IF NOT EXISTS is_partial BOOLEAN DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS public.payment_allocations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payment_request_id UUID NOT NULL REFERENCES public.payment_requests(id) ON DELETE CASCADE,
+    transaction_id UUID NOT NULL REFERENCES public.transactions(id) ON DELETE CASCADE,
+    person_id UUID REFERENCES public.people(id) ON DELETE CASCADE,
+    statement_month TEXT NOT NULL,
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+    allocation_type TEXT NOT NULL DEFAULT 'payment' CHECK (allocation_type IN ('payment', 'reversal')),
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.billing_months (
+    statement_month TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'partially_settled', 'settled', 'archived')),
+    archived_at TIMESTAMPTZ,
+    notes TEXT,
+    updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+ALTER TABLE public.payment_allocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.billing_months ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to payment_allocations') THEN
+    CREATE POLICY "Allow public full access to payment_allocations" ON public.payment_allocations FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public full access to billing_months') THEN
+    CREATE POLICY "Allow public full access to billing_months" ON public.billing_months FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_uploaded_bills_card_month ON public.uploaded_bills (card_id, statement_month);
+CREATE INDEX IF NOT EXISTS idx_uploaded_bills_fingerprint ON public.uploaded_bills (import_fingerprint);
+CREATE INDEX IF NOT EXISTS idx_transactions_statement_month ON public.transactions (statement_month);
+CREATE INDEX IF NOT EXISTS idx_transactions_bill_id ON public.transactions (bill_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_card_month ON public.transactions (card_id, statement_month);
+CREATE INDEX IF NOT EXISTS idx_payment_requests_person_month ON public.payment_requests (person_id, statement_month);
+CREATE INDEX IF NOT EXISTS idx_payment_allocations_tx_id ON public.payment_allocations (transaction_id);
+CREATE INDEX IF NOT EXISTS idx_payment_allocations_month ON public.payment_allocations (statement_month);
+CREATE INDEX IF NOT EXISTS idx_payment_allocations_request ON public.payment_allocations (payment_request_id);
 `;

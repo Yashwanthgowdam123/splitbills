@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Settings,
   CalendarRange,
+  CalendarDays,
   Bell,
   LogOut,
 } from 'lucide-react';
@@ -52,6 +53,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'monthly' as ActiveTab,
       label: 'Monthly Records',
       icon: CalendarRange,
+      badge: null as number | null,
+      alertStyle: false,
+    },
+    {
+      id: 'calendar' as ActiveTab,
+      label: 'Calendar View',
+      icon: CalendarDays,
       badge: null as number | null,
       alertStyle: false,
     },

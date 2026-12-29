@@ -10,7 +10,15 @@ import {
   Check,
   ExternalLink,
 } from 'lucide-react';
-import { AppSettings, CreditCard, Person, Transaction } from '../types';
+import {
+  AppSettings,
+  CreditCard,
+  PaymentAllocation,
+  PaymentRequest,
+  Person,
+  Transaction,
+  UploadedBill,
+} from '../types';
 import {
   buildPersonShareData,
   generatePersonSharePdf,
@@ -18,17 +26,23 @@ import {
   PersonShareData,
 } from '../services/pdfGenerator';
 import { buildUpiUri, generateUpiQrDataUrl } from '../services/upi';
+import { formatBillingMonth } from '../services/billingCycle';
 import { UpiQrCard } from './UpiQrCard';
 
 interface MyShareViewProps {
   cards: CreditCard[];
   people: Person[];
   transactions: Transaction[];
+  uploadedBills?: UploadedBill[];
+  paymentRequests?: PaymentRequest[];
+  paymentAllocations?: PaymentAllocation[];
+  selectedMonth?: string;
   appSettings: AppSettings;
   initialPersonId?: string;
   onDirectMarkPaid?: (params: {
     personId: string;
     cardId?: string;
+    statementMonth?: string;
     targetStatus: 'paid' | 'pending';
   }) => Promise<void>;
   onNavigateSettings?: () => void;
@@ -38,6 +52,10 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
   cards,
   people,
   transactions,
+  uploadedBills = [],
+  paymentRequests = [],
+  paymentAllocations = [],
+  selectedMonth = 'all',
   appSettings,
   initialPersonId,
   onDirectMarkPaid,
@@ -68,10 +86,17 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
     return people.find((p) => p.id === selectedPersonId) || null;
   }, [people, selectedPersonId]);
 
+  const activeMonthFilter = selectedMonth && selectedMonth !== 'all' ? selectedMonth : null;
+
   const shareData: PersonShareData | null = useMemo(() => {
     if (!selectedPerson) return null;
-    return buildPersonShareData(selectedPerson, cards, transactions);
-  }, [selectedPerson, cards, transactions]);
+    return buildPersonShareData(selectedPerson, cards, transactions, {
+      statementMonth: activeMonthFilter,
+      allocations: paymentAllocations,
+      bills: uploadedBills,
+      paymentRequests,
+    });
+  }, [selectedPerson, cards, transactions, activeMonthFilter, paymentAllocations, uploadedBills, paymentRequests]);
 
   const pendingCards = useMemo(() => {
     return shareData?.cardSummaries.filter((c) => c.pendingAmount > 0) || [];
@@ -134,9 +159,9 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
         upiId: appSettings.upi_id,
         upiName: appSettings.upi_name,
       });
-      const filename = `SplitBills_${shareData.person.name.replace(/\s+/g, '_')}_${new Date()
-        .toISOString()
-        .substring(0, 10)}.pdf`;
+      const filename = `SplitBills_${shareData.person.name.replace(/\s+/g, '_')}_${
+        activeMonthFilter || new Date().toISOString().substring(0, 10)
+      }.pdf`;
       doc.save(filename);
       setDownloadSuccess(true);
       setTimeout(() => setDownloadSuccess(false), 4000);
@@ -158,10 +183,10 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">
-            My Share · Statement & UPI QR
+            My Share · {activeMonthFilter ? formatBillingMonth(activeMonthFilter) : 'All Months'}
           </h2>
           <p className="text-[12px] font-normal text-slate-500 mt-1">
-            Generate card-wise & total UPI payment request QR codes and downloadable A4 PDF statements.
+            Generate card-wise &amp; total UPI payment request QR codes and downloadable A4 PDF statements.
           </p>
         </div>
 
@@ -204,17 +229,30 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
           </p>
         </div>
       ) : shareData && shareData.cardSummaries.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center">
-          <FileCheck className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+        <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center space-y-2">
+          <FileCheck className="w-10 h-10 text-slate-300 mx-auto mb-1" />
           <h3 className="text-[16px] font-semibold text-slate-800">
             No expenses assigned to {selectedPerson.name}
+            {activeMonthFilter ? ` in ${formatBillingMonth(activeMonthFilter)}` : ''}
           </h3>
           <p className="text-[13px] font-normal text-slate-500 mt-1 max-w-md mx-auto">
-            Go to <strong>Bill Sorting</strong> and assign debit transactions to {selectedPerson.name} in the "Cost To" column.
+            Go to <strong>Bill Sorting</strong> and assign debit transactions to {selectedPerson.name} in the &ldquo;Cost To&rdquo; column.
           </p>
+          {(shareData.previousOutstanding || 0) > 0 && (
+            <p className="text-[13px] font-medium text-amber-800 pt-2">
+              Previous Months Outstanding (separate): {formatCurrency(shareData.previousOutstanding || 0)}
+            </p>
+          )}
         </div>
       ) : shareData ? (
         <div className="space-y-8">
+          {(shareData.previousOutstanding || 0) > 0 && activeMonthFilter && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-[13px] text-amber-950">
+              <strong>Previous Months Outstanding (Tracked Separately):</strong>{' '}
+              {formatCurrency(shareData.previousOutstanding || 0)} due from billing months prior to{' '}
+              {formatBillingMonth(activeMonthFilter)}. Not included in the totals below.
+            </div>
+          )}
           {/* Statement Preview Header Banner */}
           <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -384,7 +422,13 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
               </h4>
               {onDirectMarkPaid && shareData.totalPending > 0 && (
                 <button
-                  onClick={() => onDirectMarkPaid({ personId: selectedPerson.id, targetStatus: 'paid' })}
+                  onClick={() =>
+                    onDirectMarkPaid({
+                      personId: selectedPerson.id,
+                      statementMonth: activeMonthFilter || undefined,
+                      targetStatus: 'paid',
+                    })
+                  }
                   className="inline-flex items-center gap-1.5 px-3 py-1 text-[12px] font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md"
                 >
                   <Check className="w-3.5 h-3.5" />
@@ -419,7 +463,9 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                           {isSettled ? (
                             <span className="text-[12px] font-medium text-emerald-700">Paid</span>
                           ) : summary.pendingApprovalAmount > 0 && summary.pendingAmount <= 0 ? (
-                            <span className="text-[12px] font-medium text-amber-700">Awaiting Approval</span>
+                            <span className="text-[12px] font-medium text-blue-700">Awaiting Approval</span>
+                          ) : summary.paidAmount > 0 ? (
+                            <span className="text-[12px] font-medium text-amber-700">Partially Settled</span>
                           ) : (
                             <span className="text-[12px] font-medium text-rose-700">Pending</span>
                           )}
@@ -479,6 +525,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                           onDirectMarkPaid({
                             personId: selectedPerson.id,
                             cardId: cardSummary.cardId,
+                            statementMonth: activeMonthFilter || undefined,
                             targetStatus: 'paid',
                           })
                         }

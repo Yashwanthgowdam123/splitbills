@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Bell,
   CheckCircle2,
@@ -10,11 +10,11 @@ import {
   X,
   RefreshCw,
   MessageSquare,
-  Smartphone,
   ShieldCheck,
 } from 'lucide-react';
 import { LoginLog, NotificationLog, PaymentRequest, Person, CreditCard, AppSettings } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
+import { formatBillingMonth } from '../services/billingCycle';
 
 interface AlertsActivityViewProps {
   paymentRequests: PaymentRequest[];
@@ -22,12 +22,15 @@ interface AlertsActivityViewProps {
   notificationLogs: NotificationLog[];
   people: Person[];
   cards: CreditCard[];
+  selectedMonth?: string;
+  availableMonths?: string[];
   appSettings?: AppSettings;
   onApproveRequest: (requestId: string) => Promise<void>;
   onRejectRequest: (requestId: string, reason: string) => Promise<void>;
   onDirectMarkPaid: (params: {
     personId: string;
     cardId?: string;
+    statementMonth?: string;
     targetStatus: 'paid' | 'pending';
   }) => Promise<void>;
   onMarkNotificationsRead: () => Promise<void>;
@@ -42,6 +45,8 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
   notificationLogs,
   people,
   cards,
+  selectedMonth = 'all',
+  availableMonths = [],
   appSettings,
   onApproveRequest,
   onRejectRequest,
@@ -55,11 +60,33 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
   const [rejectReason, setRejectReason] = useState('');
   const [directPersonId, setDirectPersonId] = useState<string>(people[0]?.id || '');
   const [directCardId, setDirectCardId] = useState<string>('all');
+  const [directMonth, setDirectMonth] = useState<string>(selectedMonth || 'all');
+  const [monthFilter, setMonthFilter] = useState<string>(selectedMonth || 'all');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [channelFilter, setChannelFilter] = useState<'all' | 'email' | 'whatsapp'>('all');
 
-  const pendingRequests = paymentRequests.filter((r) => r.status === 'pending_approval');
-  const resolvedRequests = paymentRequests.filter((r) => r.status !== 'pending_approval');
+  useEffect(() => {
+    setMonthFilter(selectedMonth || 'all');
+    setDirectMonth(selectedMonth || 'all');
+  }, [selectedMonth]);
+
+  const monthOptions = useMemo(() => {
+    const s = new Set<string>(availableMonths);
+    paymentRequests.forEach((r) => {
+      if (r.statement_month) s.add(r.statement_month);
+    });
+    return Array.from(s).sort((a, b) => b.localeCompare(a));
+  }, [availableMonths, paymentRequests]);
+
+  const filteredRequests = useMemo(() => {
+    if (monthFilter === 'all') return paymentRequests;
+    return paymentRequests.filter(
+      (r) => !r.statement_month || r.statement_month === monthFilter
+    );
+  }, [paymentRequests, monthFilter]);
+
+  const pendingRequests = filteredRequests.filter((r) => r.status === 'pending_approval');
+  const resolvedRequests = filteredRequests.filter((r) => r.status !== 'pending_approval');
   const unreadNotifs = notificationLogs.filter((n) => n.is_read === false).length;
 
   const handleRefresh = async () => {
@@ -109,6 +136,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
       await onDirectMarkPaid({
         personId: directPersonId,
         cardId: directCardId === 'all' ? undefined : directCardId,
+        statementMonth: directMonth === 'all' ? undefined : directMonth,
         targetStatus: 'paid',
       });
     } finally {
@@ -246,6 +274,19 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                   ))}
                 </select>
 
+                <select
+                  value={directMonth}
+                  onChange={(e) => setDirectMonth(e.target.value)}
+                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                >
+                  <option value="all">All Months</option>
+                  {monthOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {formatBillingMonth(m)}
+                    </option>
+                  ))}
+                </select>
+
                 <button
                   type="submit"
                   disabled={busyId === 'direct'}
@@ -260,7 +301,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
 
           {/* Pending Approval Queue */}
           <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-            <div className="p-5 border-b border-slate-200/80 flex items-center justify-between">
+            <div className="p-5 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-[16px] font-semibold text-slate-900">
                   Pending Payment Requests ({pendingRequests.length})
@@ -269,6 +310,18 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                   Users who clicked &ldquo;Mark Paid&rdquo; from their portal appear here for verification.
                 </p>
               </div>
+              <select
+                value={monthFilter}
+                onChange={(e) => setMonthFilter(e.target.value)}
+                className="px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 shrink-0"
+              >
+                <option value="all">All Billing Months</option>
+                {monthOptions.map((m) => (
+                  <option key={m} value={m}>
+                    {formatBillingMonth(m)}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {pendingRequests.length === 0 ? (
@@ -295,11 +348,27 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
                           <Clock className="w-3 h-3" /> Awaiting Approval
                         </span>
+                        {req.statement_month && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                            {formatBillingMonth(req.statement_month)}
+                          </span>
+                        )}
+                        {req.is_partial && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                            Partial
+                          </span>
+                        )}
                       </div>
                       <div className="text-[13px] text-slate-600">
                         Scope: <strong className="text-slate-800">{req.card_name || 'All Pending Cards'}</strong>
                         {' · '}
                         <span>{req.transaction_ids?.length || 0} transactions</span>
+                        {req.payment_date && (
+                          <>
+                            {' · '}
+                            <span>Paid on: <strong className="text-slate-800">{req.payment_date}</strong></span>
+                          </>
+                        )}
                         {req.utr_reference && (
                           <>
                             {' · '}
@@ -375,7 +444,14 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                     {resolvedRequests.map((req) => (
                       <tr key={req.id} className="hover:bg-slate-50/40">
                         <td className="py-3 px-4 font-medium text-slate-900">{req.person_name}</td>
-                        <td className="py-3 px-4 text-slate-600">{req.card_name || 'All Cards'}</td>
+                        <td className="py-3 px-4 text-slate-600">
+                          <div>{req.card_name || 'All Cards'}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {req.statement_month ? formatBillingMonth(req.statement_month) : 'Multi-month'}
+                            {req.payment_date ? ` · Paid ${req.payment_date}` : ''}
+                            {req.is_partial ? ' · Partial' : ''}
+                          </div>
+                        </td>
                         <td className="py-3 px-4 text-slate-500">
                           {req.utr_reference || req.rejection_reason || req.note || '—'}
                         </td>

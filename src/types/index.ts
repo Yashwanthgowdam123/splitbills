@@ -2,6 +2,15 @@ export type CardNetwork = 'Visa' | 'MasterCard' | 'RuPay' | 'Amex' | 'Diners Clu
 
 export type PaymentStatus = 'pending' | 'pending_approval' | 'paid' | 'rejected';
 
+export type MonthLifecycleStatus = 'open' | 'partially_settled' | 'settled' | 'archived';
+
+export type DerivedSettlementStatus =
+  | 'unpaid'
+  | 'partially_settled'
+  | 'awaiting_approval'
+  | 'fully_settled'
+  | 'no_balance';
+
 export interface CreditCard {
   id: string;
   issuer: string; // e.g. HDFC, ICICI, Axis, SBI
@@ -9,6 +18,7 @@ export interface CreditCard {
   network: CardNetwork;
   bill_due_date: string; // e.g. "11th" or "11 Nov 2026" or "11"
   statement_date: string; // e.g. "20th" or "20 Oct 2026" or "20"
+  billing_day?: number | null; // recurring billing day 1-31 (optional; derived from statement_date when absent)
   last_4_digits?: string;
   created_at: string;
   updated_at?: string;
@@ -35,18 +45,24 @@ export interface UploadedBill {
   file_size?: number;
   uploaded_at: string;
   storage_path?: string;
-  statement_month?: string; // YYYY-MM e.g. "2026-10"
+  statement_month?: string; // YYYY-MM e.g. "2026-11" (calendar month in which cycle STARTS)
+  billing_cycle_start?: string | null; // YYYY-MM-DD
+  billing_cycle_end?: string | null; // YYYY-MM-DD
+  statement_date?: string | null; // YYYY-MM-DD
+  payment_due_date?: string | null; // YYYY-MM-DD or display text
+  statement_payable_amount?: number | null; // actual bank statement payable when distinct from sum of debits
+  import_fingerprint?: string | null;
   total_debits: number;
   transaction_count: number;
 }
 
 export interface Transaction {
   id: string;
-  bill_id?: string;
+  bill_id?: string | null;
   card_id: string;
   card_name: string;
-  date: string; // e.g. "2026-10-14" or "14/10/2026"
-  statement_month?: string; // YYYY-MM e.g. "2026-10"
+  date: string; // original transaction date e.g. "2026-12-03" or "03/12/2026"
+  statement_month?: string; // authoritative billing month inherited from parent bill (YYYY-MM)
   description: string;
   amount: number; // strictly debit amount in INR
   cost_to_person_id?: string | null; // ID of the person, or null/empty if unassigned
@@ -54,7 +70,27 @@ export interface Transaction {
   payment_status?: PaymentStatus;
   payment_request_id?: string | null;
   paid_at?: string | null;
+  settled_amount?: number; // derived from allocations or legacy paid status
   created_at: string;
+}
+
+export interface PaymentAllocation {
+  id: string;
+  payment_request_id: string;
+  transaction_id: string;
+  person_id: string;
+  statement_month: string; // YYYY-MM of allocated transaction
+  amount: number;
+  allocation_type: 'payment' | 'reversal';
+  created_at: string;
+}
+
+export interface BillingMonthRecord {
+  statement_month: string; // YYYY-MM
+  status: MonthLifecycleStatus;
+  archived_at?: string | null;
+  notes?: string | null;
+  updated_at?: string;
 }
 
 export interface PaymentRequest {
@@ -70,6 +106,8 @@ export interface PaymentRequest {
   transaction_ids: string[];
   utr_reference?: string;
   note?: string;
+  payment_date?: string | null; // actual settlement date (independent of billing month)
+  is_partial?: boolean;
   status: 'pending_approval' | 'approved' | 'rejected' | 'direct_paid';
   rejection_reason?: string;
   created_at: string;
@@ -154,6 +192,7 @@ export interface AppSettings {
   upi_id: string;
   upi_name: string;
   admin_email: string;
+  owner_person_id?: string | null; // links Admin's own Person profile for "My Share" without hardcoding names
   whatsapp?: WhatsAppSettings;
 }
 
@@ -176,6 +215,7 @@ export type ActiveTab =
   | 'dashboard'
   | 'cards'
   | 'monthly'
+  | 'calendar'
   | 'people'
   | 'sorting'
   | 'share'
