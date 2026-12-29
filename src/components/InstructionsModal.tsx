@@ -24,7 +24,7 @@ export const InstructionsModal: React.FC<InstructionsModalProps> = ({ isOpen, on
               className="h-10 w-auto object-contain shrink-0"
             />
             <div>
-              <h2 className="text-[18px] font-bold text-slate-900 tracking-tight">Welcome to SplitBills</h2>
+              <h2 className="ds-section-title">Welcome to SplitBills</h2>
               <p className="text-[12px] font-medium text-slate-500 mt-0.5">
                 Credit Card Bill Sorter, UPI QR & Expense Sharing
               </p>
@@ -100,7 +100,7 @@ export const InstructionsModal: React.FC<InstructionsModalProps> = ({ isOpen, on
         <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
           <button
             onClick={onClose}
-            className="flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-[14px] font-medium rounded-xl transition-colors shadow-xs"
+            className="flex items-center gap-2 px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[14px] font-semibold rounded-xl transition-colors shadow-xs"
           >
             <Check className="w-4 h-4" />
             <span>Got it! Start Using SplitBills</span>

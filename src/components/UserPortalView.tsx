@@ -512,7 +512,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
           </div>
 
           <div>
-            <h1 className="text-[20px] font-bold text-slate-900 tracking-tight">
+            <h1 className="font-display text-[22px] font-extrabold text-[#0F172A] tracking-tight">
               Member Statement Portal
             </h1>
             <p className="text-[13px] text-slate-500 mt-1 leading-relaxed">
@@ -552,7 +552,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com or +91 98765 43210"
                 required
-                className="w-full px-3 py-2.5 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                className="w-full px-3 py-2.5 text-[14px] border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
               />
             </div>
 
@@ -569,14 +569,14 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                 onChange={(e) => setTempCode(e.target.value.replace(/\D/g, ''))}
                 placeholder="e.g. 482910"
                 required
-                className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB] tabular-nums"
               />
             </div>
 
             <button
               type="submit"
               disabled={isVerifying}
-              className="w-full py-2.5 text-[14px] font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors"
+              className="w-full py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
             >
               {isVerifying ? 'Verifying OTP...' : 'Sign In to My Statements'}
             </button>
@@ -637,7 +637,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
             <button
               onClick={handleDownloadSummaryPdf}
               disabled={isGeneratingPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg shadow-xs transition-colors"
             >
               <Download className="w-4 h-4" />
               <span className="hidden sm:inline">
@@ -691,7 +691,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
               <select
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="flex-1 min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium text-slate-900 bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                className="flex-1 min-w-0 px-2.5 py-1.5 border border-[#E2E8F0] rounded-lg text-[12px] font-medium text-[#0F172A] bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
               >
                 <option value="all">All Months</option>
                 {availableMonths.map((m) => (
@@ -717,31 +717,31 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
 
           {/* 2. Personal KPI Strip (Compact 2x2 Grid) */}
           <div className="grid grid-cols-2 gap-2.5 shrink-0">
-            <div className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-slate-500 truncate">Pending Payable</div>
-              <div className="text-[17px] xl:text-[18px] font-bold text-amber-700 mt-0.5 tabular-nums truncate">
+            <div className="bg-white rounded-xl border border-[#E2E8F0] p-3 shadow-xs">
+              <div className="text-[11px] font-medium text-[#64748B] truncate">Pending Payable</div>
+              <div className="font-display text-[17px] xl:text-[18px] font-extrabold text-amber-700 mt-0.5 tabular-nums truncate tracking-tight">
                 {shareData ? formatCurrency(shareData.totalPending) : '—'}
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-slate-500 truncate">
+            <div className="bg-white rounded-xl border border-[#E2E8F0] p-3 shadow-xs">
+              <div className="text-[11px] font-medium text-[#64748B] truncate">
                 Awaiting Approval
               </div>
-              <div className="text-[17px] xl:text-[18px] font-bold text-blue-700 mt-0.5 tabular-nums truncate">
+              <div className="font-display text-[17px] xl:text-[18px] font-extrabold text-[#2563EB] mt-0.5 tabular-nums truncate tracking-tight">
                 {shareData ? formatCurrency(shareData.totalPendingApproval) : '—'}
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-slate-500 truncate">
+            <div className="bg-white rounded-xl border border-[#E2E8F0] p-3 shadow-xs">
+              <div className="text-[11px] font-medium text-[#64748B] truncate">
                 Paid &amp; Verified
               </div>
-              <div className="text-[17px] xl:text-[18px] font-bold text-emerald-700 mt-0.5 tabular-nums truncate">
+              <div className="font-display text-[17px] xl:text-[18px] font-extrabold text-emerald-700 mt-0.5 tabular-nums truncate tracking-tight">
                 {shareData ? formatCurrency(shareData.totalPaid) : '—'}
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-slate-500 truncate">Total Assigned</div>
-              <div className="text-[17px] xl:text-[18px] font-bold text-slate-900 mt-0.5 tabular-nums truncate">
+            <div className="bg-white rounded-xl border border-[#E2E8F0] p-3 shadow-xs">
+              <div className="text-[11px] font-medium text-[#64748B] truncate">Total Assigned</div>
+              <div className="font-display text-[17px] xl:text-[18px] font-extrabold text-[#0F172A] mt-0.5 tabular-nums truncate tracking-tight">
                 {shareData ? formatCurrency(shareData.grandTotal) : '—'}
               </div>
             </div>
@@ -767,8 +767,8 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   onClick={() => setSelectedPayTarget('all')}
                   className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
                     selectedPayTarget === 'all'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                      : 'bg-slate-50 text-slate-700 border-[#E2E8F0] hover:bg-blue-50/60 hover:border-blue-200'
                   }`}
                 >
                   Total ({formatCurrency(shareData.totalPending)})
@@ -780,8 +780,8 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                     onClick={() => setSelectedPayTarget(c.cardId)}
                     className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors truncate max-w-full ${
                       selectedPayTarget === c.cardId
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                        : 'bg-slate-50 text-slate-700 border-[#E2E8F0] hover:bg-blue-50/60 hover:border-blue-200'
                     }`}
                     title={`${c.cardName} (${formatCurrency(c.pendingAmount)})`}
                   >
@@ -1207,7 +1207,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                           <td className="py-2.5 px-4 text-slate-800">
                             {pay.card_name || 'All Cards'}
                             {pay.is_partial && (
-                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 font-semibold">
+                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-[#2563EB] border border-blue-200 font-semibold">
                                 Partial
                               </span>
                             )}
@@ -1287,7 +1287,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                     value={payAmountInput}
                     onChange={(e) => setPayAmountInput(e.target.value)}
                     required
-                    className="w-full pl-8 pr-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 tabular-nums"
+                    className="w-full pl-8 pr-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB] tabular-nums"
                   />
                 </div>
               </div>
@@ -1300,7 +1300,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   value={paymentDateInput}
                   onChange={(e) => setPaymentDateInput(e.target.value)}
                   required
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div>
@@ -1312,7 +1312,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   value={utrReference}
                   onChange={(e) => setUtrReference(e.target.value)}
                   placeholder="e.g. 429188329104"
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div>
@@ -1324,7 +1324,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   value={paymentNote}
                   onChange={(e) => setPaymentNote(e.target.value)}
                   placeholder="e.g. Paid via GPay"
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">

@@ -182,7 +182,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
       {/* Top Section: Header & Person Selector */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
-          <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">
+          <h2 className="ds-page-title">
             My Share · {activeMonthFilter ? formatBillingMonth(activeMonthFilter) : 'All Months'}
           </h2>
           <p className="text-[12px] font-normal text-slate-500 mt-1">
@@ -198,7 +198,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
             id="person-select"
             value={selectedPersonId}
             onChange={(e) => setSelectedPersonId(e.target.value)}
-            className="px-3.5 py-2 border border-slate-200 rounded-lg text-[13px] font-medium text-slate-900 bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 min-w-[200px]"
+            className="px-3.5 py-2 border border-[#E2E8F0] rounded-lg text-[13px] font-medium text-[#0F172A] bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] min-w-[200px]"
           >
             {people.length === 0 && <option value="">No people registered</option>}
             {people.map((p) => (
@@ -261,7 +261,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>{shareData.generationDate}</span>
               </div>
-              <h3 className="text-[20px] font-semibold text-slate-900 mt-1 tracking-tight">
+              <h3 className="font-display text-[22px] font-extrabold text-[#0F172A] mt-1 tracking-tight">
                 {shareData.person.name}
               </h3>
               <div className="text-[13px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-3">
@@ -288,7 +288,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                 <div className="text-[12px] font-medium text-slate-500">
                   {shareData.totalPending > 0 ? 'Pending Payable' : 'Grand Total'}
                 </div>
-                <div className="text-[24px] font-bold text-slate-900 tracking-tight tabular-nums">
+                <div className="ds-financial-value text-[#0F172A]">
                   {formatCurrency(shareData.totalPending > 0 ? shareData.totalPending : shareData.grandTotal)}
                 </div>
               </div>
@@ -304,7 +304,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                 <button
                   onClick={handleDownloadPdf}
                   disabled={isGeneratingPdf}
-                  className="flex items-center gap-2 px-4 py-2.5 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-xs whitespace-nowrap"
+                  className="flex items-center gap-2 px-4 py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors shadow-xs whitespace-nowrap"
                 >
                   <Download className="w-4 h-4" />
                   <span>{isGeneratingPdf ? 'Generating...' : 'Generate PDF'}</span>
@@ -331,10 +331,10 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     onClick={() => setSelectedPayTarget('all')}
-                    className={`px-3.5 py-2 rounded-lg text-[13px] font-medium border transition-colors ${
+                    className={`px-3.5 py-2 rounded-lg text-[13px] font-semibold border transition-colors ${
                       selectedPayTarget === 'all'
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                        : 'bg-slate-50 text-slate-700 border-[#E2E8F0] hover:bg-blue-50/60 hover:border-blue-200'
                     }`}
                   >
                     Pay Total ({formatCurrency(shareData.totalPending > 0 ? shareData.totalPending : shareData.grandTotal)})
@@ -343,10 +343,10 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                     <button
                       key={c.cardId}
                       onClick={() => setSelectedPayTarget(c.cardId)}
-                      className={`px-3.5 py-2 rounded-lg text-[13px] font-medium border transition-colors ${
+                      className={`px-3.5 py-2 rounded-lg text-[13px] font-semibold border transition-colors ${
                         selectedPayTarget === c.cardId
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                          : 'bg-slate-50 text-slate-700 border-[#E2E8F0] hover:bg-blue-50/60 hover:border-blue-200'
                       }`}
                     >
                       {c.cardName} ({formatCurrency(c.pendingAmount)})
@@ -529,7 +529,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                             targetStatus: 'paid',
                           })
                         }
-                        className="px-2.5 py-1 text-[12px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md"
+                        className="px-2.5 py-1 text-[12px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-md transition-colors"
                       >
                         Direct Mark Card Paid
                       </button>

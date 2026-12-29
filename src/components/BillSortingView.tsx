@@ -628,7 +628,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">
+            <h2 className="ds-page-title">
               Upload Credit Card Statements
             </h2>
             <p className="text-[12px] font-normal text-slate-500 mt-1">
@@ -712,7 +712,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                       <button
                         onClick={() => handleSortClick(card)}
                         disabled={!file || isProcessing}
-                        className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 rounded-lg transition-colors shadow-xs shrink-0 flex items-center gap-2"
+                        className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-40 rounded-lg transition-colors shadow-xs shrink-0 flex items-center gap-2"
                       >
                         {isProcessing ? (
                           <>
@@ -753,7 +753,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                         <button
                           onClick={() => handleSortClick(card)}
                           disabled={!cardPasswords[card.id]?.trim() || isProcessing}
-                          className="px-3 py-1.5 text-[13px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 rounded-lg shrink-0"
+                          className="px-3 py-1.5 text-[13px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-40 rounded-lg shrink-0"
                         >
                           Unlock
                         </button>
@@ -843,7 +843,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 placeholder="Search transaction or date..."
                 value={filterDateSearch}
                 onChange={(e) => setFilterDateSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg text-[13px] font-normal focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg text-[13px] font-normal focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
               />
             </div>
 
@@ -852,7 +852,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               <select
                 value={filterCard}
                 onChange={(e) => setFilterCard(e.target.value)}
-                className="px-3 py-1.5 border border-slate-200 rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                className="px-3 py-1.5 border border-slate-200 rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
               >
                 <option value="all">All Cards</option>
                 {cards.map((c) => (
@@ -868,7 +868,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               <select
                 value={filterPerson}
                 onChange={(e) => setFilterPerson(e.target.value)}
-                className="px-3 py-1.5 border border-slate-200 rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                className="px-3 py-1.5 border border-slate-200 rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
               >
                 <option value="all">All (Assigned & Empty)</option>
                 <option value="unassigned">Unassigned Only</option>
@@ -973,7 +973,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                       <select
                         value={tx.cost_to_person_id || ''}
                         onChange={(e) => handleAssignmentChange(tx.id, e.target.value)}
-                        className={`w-full py-1.5 px-2.5 border rounded-lg text-[13px] focus:outline-none focus:ring-1 focus:ring-slate-900 transition-colors ${
+                        className={`w-full py-1.5 px-2.5 border rounded-lg text-[13px] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition-colors ${
                           tx.cost_to_person_id
                             ? 'bg-white border-slate-300 font-medium text-slate-900'
                             : 'bg-amber-50/50 border-amber-200 text-amber-800 font-medium'
@@ -1086,7 +1086,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                         setReviewError('');
                         setReviewModalData({ ...reviewModalData, billingMonth: e.target.value });
                       }}
-                      className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] font-semibold focus:outline-none focus:ring-1 focus:ring-slate-900 ${
+                      className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] ${
                         !reviewModalData.billingMonth ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-300'
                       }`}
                     >
@@ -1277,7 +1277,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                           ),
                         });
                       }}
-                      className="rounded border-slate-300 text-slate-900 focus:ring-slate-900 shrink-0"
+                      className="rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB] shrink-0"
                     />
 
                     {/* Date */}
@@ -1416,7 +1416,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     type="button"
                     disabled={isImporting}
                     onClick={handleCommitExtracted}
-                    className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+                    className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
                   >
                     <Check className="w-4 h-4" />
                     <span>{isImporting ? 'Saving Atomically...' : 'Confirm & Import Statement'}</span>
@@ -1449,7 +1449,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
               placeholder="Example:&#10;14/10/2026 SWIGGY BANGALORE 1,420.50&#10;16/10/2026 AMAZON INDIA 18,580.00 DR&#10;17/10/2026 BLINKIT GROCERY 2,340.00"
-              className="w-full p-3 text-[13px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 leading-relaxed"
+              className="w-full p-3 text-[13px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] leading-relaxed"
             />
             <div className="flex justify-end gap-2.5">
               <button
@@ -1461,7 +1461,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               <button
                 onClick={handleParsePastedText}
                 disabled={!pastedText.trim()}
-                className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg shadow-xs"
+                className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg shadow-xs"
               >
                 Parse Debit Transactions
               </button>
@@ -1504,7 +1504,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     if (derived) setManualBillingMonth(derived);
                   }}
                   required
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 bg-white"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] bg-white"
                 >
                   {cards.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1530,7 +1530,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                       if (derived) setManualBillingMonth(derived);
                     }}
                     required
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   />
                 </div>
                 <div>
@@ -1544,7 +1544,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     onChange={(e) => setManualAmount(e.target.value)}
                     placeholder="e.g. 1500.00"
                     required
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   />
                 </div>
               </div>
@@ -1557,7 +1557,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   value={manualBillingMonth}
                   onChange={(e) => setManualBillingMonth(e.target.value)}
                   required
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 bg-white"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] bg-white"
                 >
                   {billingMonthChoices.map((m) => (
                     <option key={m} value={m}>
@@ -1580,7 +1580,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   onChange={(e) => setManualDesc(e.target.value)}
                   placeholder="e.g. Swiggy Food Order / Uber Ride"
                   required
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
 
@@ -1591,7 +1591,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 <select
                   value={manualCostTo}
                   onChange={(e) => setManualCostTo(e.target.value)}
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 bg-white"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] bg-white"
                 >
                   <option value="">— Unassigned —</option>
                   {people.map((p) => (
@@ -1612,7 +1612,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs transition-colors"
+                  className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg shadow-xs transition-colors"
                 >
                   Add Transaction
                 </button>

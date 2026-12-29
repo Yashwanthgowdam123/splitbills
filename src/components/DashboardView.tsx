@@ -191,21 +191,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-[28px] font-bold text-slate-900 tracking-tight leading-tight">
+            <h1 className="ds-page-title text-[#0F172A]">
               {selectedMonth === 'all' ? 'All Months Overview' : formatBillingMonth(selectedMonth)}
             </h1>
             {lifecycleBadge()}
           </div>
-          <p className="text-[13px] font-normal text-slate-500 mt-1 leading-relaxed">
+          <p className="text-[14px] font-normal text-[#64748B] mt-1 leading-relaxed">
             Monthly billing ledger consolidating every credit card whose billing cycle starts in{' '}
-            <strong className="text-slate-700">
+            <strong className="text-[#0F172A] font-semibold">
               {selectedMonth === 'all' ? 'any month' : formatBillingMonth(selectedMonth)}
             </strong>
             .
             {ownerPerson ? (
               <>
                 {' '}
-                My Share profile: <strong className="text-slate-700">{ownerPerson.name}</strong>.
+                My Share profile:{' '}
+                <strong className="text-[#0F172A] font-semibold">{ownerPerson.name}</strong>.
               </>
             ) : (
               <>
@@ -213,7 +214,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('settings')}
-                  className="text-blue-700 hover:underline font-medium"
+                  className="text-[#2563EB] hover:text-[#1D4ED8] hover:underline font-medium"
                 >
                   Set Owner Profile in Settings
                 </button>{' '}
@@ -281,120 +282,151 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* 12 Monthly KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[12px] font-medium text-slate-600">Total Billing</span>
-            <IndianRupee className="w-3.5 h-3.5 text-slate-400" />
+      {/* Primary Summary Section: Deep Navy Gradient Hero */}
+      <div className="ds-navy-hero p-6 text-white space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div>
+            <div className="text-[12px] font-medium uppercase tracking-wider text-slate-300 flex items-center gap-2">
+              <IndianRupee className="w-3.5 h-3.5 text-[#3B82F6]" />
+              <span>Total Billing · {selectedMonth === 'all' ? 'All Months' : formatBillingMonth(selectedMonth)}</span>
+            </div>
+            <div className="font-display text-[34px] sm:text-[38px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums leading-tight mt-1.5">
+              {formatCurrency(summary.totalBilling)}
+            </div>
+            <div className="text-[12px] text-slate-300 mt-1">
+              My Share ({formatCurrency(summary.myShare)}) + Others&apos; Share (
+              {formatCurrency(summary.othersShare)}) + Unassigned (
+              {formatCurrency(summary.unassignedAmount)})
+            </div>
           </div>
-          <div className="text-[22px] font-bold text-slate-900 mt-1.5 tracking-tight tabular-nums">
-            {formatCurrency(summary.totalBilling)}
+
+          <div className="grid grid-cols-3 gap-4 lg:gap-6 shrink-0">
+            <div className="bg-white/5 border border-white/10 rounded-xl px-4 py-3">
+              <div className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#60A5FA]" />
+                <span>Statements</span>
+              </div>
+              <div className="font-display text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
+                {summary.statementCount}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Uploaded PDFs</div>
+            </div>
+
+            <div className="bg-white/5 border border-white/10 rounded-xl px-4 py-3">
+              <div className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
+                <CardIcon className="w-3.5 h-3.5 text-[#60A5FA]" />
+                <span>Cards Billed</span>
+              </div>
+              <div className="font-display text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
+                {summary.cardsBilledCount}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Of {cards.length} cards</div>
+            </div>
+
+            <div className="bg-white/5 border border-white/10 rounded-xl px-4 py-3">
+              <div className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#60A5FA]" />
+                <span>Transactions</span>
+              </div>
+              <div className="font-display text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
+                {summary.transactionCount}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Ledger rows</div>
+            </div>
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">My Share + Others + Unassigned</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[12px] font-medium text-slate-600">Statements</span>
-            <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
+        {/* Single Blue Scale Settlement Progress */}
+        <div className="pt-4 border-t border-white/10 space-y-2">
+          <div className="flex items-center justify-between text-[12px]">
+            <span className="text-slate-300 font-medium inline-flex items-center gap-1.5">
+              <Percent className="w-3.5 h-3.5 text-[#3B82F6]" />
+              Receivable Settlement Progress
+            </span>
+            <span className="font-display font-bold text-[#93C5FD] tabular-nums">
+              {summary.settlementPct.toFixed(1)}% ({formatCurrency(summary.totalSettled)} /{' '}
+              {formatCurrency(summary.othersShare)})
+            </span>
           </div>
-          <div className="text-[22px] font-bold text-slate-900 mt-1.5 tracking-tight tabular-nums">
-            {summary.statementCount}
+          <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[#3B82F6] rounded-full transition-all duration-300"
+              style={{ width: `${Math.min(100, Math.max(0, summary.settlementPct))}%` }}
+            />
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Uploaded PDF statements</div>
         </div>
+      </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[12px] font-medium text-slate-600">Cards Billed</span>
-            <CardIcon className="w-3.5 h-3.5 text-slate-400" />
-          </div>
-          <div className="text-[22px] font-bold text-slate-900 mt-1.5 tracking-tight tabular-nums">
-            {summary.cardsBilledCount}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Of {cards.length} configured cards</div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[12px] font-medium text-slate-600">Transactions</span>
-            <Layers className="w-3.5 h-3.5 text-slate-400" />
-          </div>
-          <div className="text-[22px] font-bold text-slate-900 mt-1.5 tracking-tight tabular-nums">
-            {summary.transactionCount}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Inherited month ledger rows</div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="text-[12px] font-medium text-slate-600">My Share</div>
-          <div className="text-[20px] font-bold text-slate-900 mt-1.5 tracking-tight tabular-nums">
+      {/* Secondary Monthly Metric Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+        <div className="ds-card p-5">
+          <div className="text-[12px] font-medium text-[#64748B]">My Share</div>
+          <div className="ds-financial-value text-[#0F172A] mt-1.5 text-[24px] sm:text-[26px]">
             {formatCurrency(summary.myShare)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+          <div className="text-[11px] text-[#64748B] mt-1 truncate">
             {ownerPerson ? ownerPerson.name : 'Not configured in Settings'}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[12px] font-medium text-slate-600">Others&apos; Share</span>
-            <Users className="w-3.5 h-3.5 text-slate-400" />
+        <div className="ds-card p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-medium text-[#64748B]">Others&apos; Share</span>
+            <Users className="w-4 h-4 text-[#2563EB]" />
           </div>
-          <div className="text-[20px] font-bold text-slate-900 mt-1.5 tracking-tight tabular-nums">
+          <div className="ds-financial-value text-[#0F172A] mt-1.5 text-[24px] sm:text-[26px]">
             {formatCurrency(summary.othersShare)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Total receivable from members</div>
+          <div className="text-[11px] text-[#64748B] mt-1">Total receivable from members</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
+        <div className="ds-card p-5">
           <div className="text-[12px] font-medium text-emerald-700">Settled</div>
-          <div className="text-[20px] font-bold text-emerald-700 mt-1.5 tracking-tight tabular-nums">
+          <div className="ds-financial-value text-emerald-700 mt-1.5 text-[24px] sm:text-[26px]">
             {formatCurrency(summary.totalSettled)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Approved &amp; direct payments</div>
+          <div className="text-[11px] text-[#64748B] mt-1">Approved &amp; direct payments</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="text-[12px] font-medium text-blue-700">Awaiting Approval</div>
-          <div className="text-[20px] font-bold text-blue-700 mt-1.5 tracking-tight tabular-nums">
+        <div className="ds-card p-5">
+          <div className="text-[12px] font-medium text-[#2563EB]">Awaiting Approval</div>
+          <div className="ds-financial-value text-[#2563EB] mt-1.5 text-[24px] sm:text-[26px]">
             {formatCurrency(summary.totalPendingApproval)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Member submissions in queue</div>
+          <div className="text-[11px] text-[#64748B] mt-1">Member submissions in queue</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="text-[12px] font-medium text-amber-800">Pending Collection</div>
-          <div className="text-[20px] font-bold text-amber-700 mt-1.5 tracking-tight tabular-nums">
+        <div className="ds-card p-5">
+          <div className="text-[12px] font-medium text-amber-700">Pending Collection</div>
+          <div className="ds-financial-value text-amber-700 mt-1.5 text-[24px] sm:text-[26px]">
             {formatCurrency(summary.pendingCollection)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Outstanding − awaiting approval</div>
+          <div className="text-[11px] text-[#64748B] mt-1">Outstanding − awaiting approval</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
+        <div className="ds-card p-5">
           <div className="text-[12px] font-medium text-rose-700">Total Outstanding</div>
-          <div className="text-[20px] font-bold text-rose-700 mt-1.5 tracking-tight tabular-nums">
+          <div className="ds-financial-value text-rose-700 mt-1.5 text-[24px] sm:text-[26px]">
             {formatCurrency(summary.totalOutstanding)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Receivable − settled</div>
+          <div className="text-[11px] text-[#64748B] mt-1">Receivable − settled</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="text-[12px] font-medium text-slate-600">Unassigned</div>
+        <div className="ds-card p-5">
+          <div className="text-[12px] font-medium text-[#64748B]">Unassigned</div>
           <div
-            className={`text-[20px] font-bold mt-1.5 tracking-tight tabular-nums ${
-              summary.unassignedAmount > 0 ? 'text-amber-700' : 'text-slate-900'
+            className={`ds-financial-value mt-1.5 text-[24px] sm:text-[26px] ${
+              summary.unassignedAmount > 0 ? 'text-amber-700' : 'text-[#0F172A]'
             }`}
           >
             {formatCurrency(summary.unassignedAmount)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">
+          <div className="text-[11px] text-[#64748B] mt-1">
             {summary.unassignedCount > 0 ? (
               <button
                 type="button"
                 onClick={() => onNavigateTab('sorting')}
-                className="text-amber-700 hover:underline font-medium"
+                className="text-[#2563EB] hover:underline font-medium"
               >
                 {summary.unassignedCount} txn{summary.unassignedCount > 1 ? 's' : ''} to assign →
               </button>
@@ -404,17 +436,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[12px] font-medium text-slate-600">Settlement %</span>
-            <Percent className="w-3.5 h-3.5 text-slate-400" />
+        <div className="ds-card p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-medium text-[#64748B]">Settlement Rate</span>
+            <Percent className="w-4 h-4 text-[#2563EB]" />
           </div>
-          <div className="text-[20px] font-bold text-slate-900 mt-1.5 tracking-tight tabular-nums">
+          <div className="ds-financial-value text-[#0F172A] mt-1.5 text-[24px] sm:text-[26px]">
             {summary.settlementPct.toFixed(1)}%
           </div>
-          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1.5">
+          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-2">
             <div
-              className="h-full bg-emerald-600 rounded-full transition-all"
+              className="h-full bg-[#2563EB] rounded-full transition-all"
               style={{ width: `${Math.min(100, Math.max(0, summary.settlementPct))}%` }}
             />
           </div>
@@ -436,7 +468,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('sorting')}
-              className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+              className="inline-flex items-center gap-2 px-4 py-2 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors"
             >
               <Upload className="w-4 h-4" />
               <span>Upload Statement PDF</span>
@@ -444,7 +476,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectMonth('all')}
-              className="px-4 py-2 text-[13px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+              className="px-4 py-2 text-[14px] font-semibold text-[#0F172A] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
             >
               View All Months
             </button>
@@ -453,20 +485,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ) : (
         <>
           {/* Card-Wise Breakdown Table */}
-          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-            <div className="p-5 border-b border-slate-200/80 flex items-center justify-between gap-4">
+          <div className="ds-card overflow-hidden">
+            <div className="p-5 border-b border-[#E2E8F0] flex items-center justify-between gap-4">
               <div>
-                <h3 className="text-[16px] font-semibold text-slate-900 tracking-tight">
+                <h3 className="ds-card-title text-[#0F172A]">
                   Card-Wise Billing Breakdown
                 </h3>
-                <p className="text-[12px] text-slate-500 mt-0.5">
+                <p className="text-[12px] text-[#64748B] mt-0.5">
                   Each card&apos;s billing cycle is consolidated under its cycle start month
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateTab('monthly')}
-                className="text-[13px] font-medium text-slate-900 hover:text-slate-700 flex items-center gap-1"
+                className="text-[13px] font-semibold text-[#2563EB] hover:text-[#1D4ED8] flex items-center gap-1"
               >
                 <span>Manage Records</span>
                 <ArrowRight className="w-4 h-4" />
@@ -545,20 +577,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {/* Person-Wise Expandable Breakdown + Quick Upload */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-              <div className="p-5 border-b border-slate-200/80 flex items-center justify-between">
+            <div className="lg:col-span-2 ds-card overflow-hidden">
+              <div className="p-5 border-b border-[#E2E8F0] flex items-center justify-between">
                 <div>
-                  <h3 className="text-[16px] font-semibold text-slate-900 tracking-tight">
+                  <h3 className="ds-card-title text-[#0F172A]">
                     Person-Wise Breakdown
                   </h3>
-                  <p className="text-[12px] text-slate-500 mt-0.5">
+                  <p className="text-[12px] text-[#64748B] mt-0.5">
                     Click any row to expand card splits, transactions, and settlement history
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('share')}
-                  className="text-[13px] font-medium text-slate-900 hover:text-slate-700 flex items-center gap-1"
+                  className="text-[13px] font-semibold text-[#2563EB] hover:text-[#1D4ED8] flex items-center gap-1"
                 >
                   <span>My Share &amp; QR</span>
                   <ArrowRight className="w-4 h-4" />
@@ -805,7 +837,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab('sorting')}
-                className="w-full flex items-center justify-center gap-2 py-2.5 text-[13px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-xs"
+                className="w-full flex items-center justify-center gap-2 py-2.5 text-[13px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors shadow-xs"
               >
                 <Upload className="w-4 h-4" />
                 <span>Go to Bill Sorting</span>

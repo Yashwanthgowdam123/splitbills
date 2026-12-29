@@ -329,8 +329,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/90 shadow-xl overflow-hidden">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-center items-center p-4">
+      <div className="w-full max-w-md bg-white rounded-xl border border-[#E2E8F0] shadow-lg overflow-hidden">
         {/* Brand Header */}
         <div className="px-7 pt-7 pb-5 border-b border-slate-100 flex items-center justify-between">
           <img
@@ -354,10 +354,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <button
               type="button"
               onClick={() => setRoleTab('admin')}
-              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                 roleTab === 'admin'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-[#2563EB] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
@@ -366,10 +366,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <button
               type="button"
               onClick={() => setRoleTab('member')}
-              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                 roleTab === 'member'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-[#2563EB] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               <UserCheck className="w-4 h-4" />
@@ -384,7 +384,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         {roleTab === 'admin' && (
           <div className="p-7 pt-5 space-y-5">
             <div>
-              <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">
+              <h1 className="font-display text-[21px] font-extrabold text-[#0F172A] tracking-tight">
                 {adminStatus?.needsSetup && adminStep === 'email'
                   ? 'Claim Admin Account'
                   : adminStep === 'email'
@@ -435,7 +435,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     placeholder="admin@yourdomain.com"
                     required
                     autoFocus
-                    className="w-full px-3 py-2.5 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    className="w-full px-3 py-2.5 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
                   />
                 </div>
 
@@ -448,7 +448,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <button
                   type="submit"
                   disabled={adminLoading}
-                  className="w-full py-2.5 text-[14px] font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors"
+                  className="w-full py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
                 >
                   {adminLoading
                     ? 'Starting Verification...'
@@ -477,7 +477,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     placeholder="e.g. 482910"
                     required
                     autoFocus
-                    className="w-full px-3 py-2.5 text-[18px] tracking-widest font-semibold text-center border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    className="w-full px-3 py-2.5 text-[18px] tracking-widest font-semibold text-center border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
                   />
                 </div>
 
@@ -504,7 +504,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <button
                   type="submit"
                   disabled={adminLoading}
-                  className="w-full py-2.5 text-[14px] font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors"
+                  className="w-full py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
                 >
                   {adminLoading
                     ? 'Verifying Email OTP...'
@@ -604,7 +604,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     placeholder="e.g. 123456 or ABCD-1234"
                     required
                     autoFocus
-                    className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold text-center border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold text-center border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
                   />
                 </div>
 
@@ -620,7 +620,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <button
                     type="submit"
                     disabled={adminLoading}
-                    className="flex-1 py-2.5 text-[14px] font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors"
+                    className="flex-1 py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
                   >
                     {adminLoading ? 'Verifying MFA...' : 'Verify & Sign In'}
                   </button>
@@ -636,7 +636,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         {roleTab === 'member' && (
           <div className="p-7 pt-5 space-y-5">
             <div>
-              <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">
+              <h1 className="font-display text-[21px] font-extrabold text-[#0F172A] tracking-tight">
                 Member Statement Portal
               </h1>
               <p className="text-[13px] text-slate-500 mt-1 leading-relaxed">
@@ -677,7 +677,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     onChange={(e) => setMemberIdentifier(e.target.value)}
                     placeholder="you@example.com or +91 98765 43210"
                     required
-                    className="flex-1 min-w-0 px-3 py-2.5 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    className="flex-1 min-w-0 px-3 py-2.5 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
                   />
                   <button
                     type="button"
@@ -704,14 +704,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   onChange={(e) => setMemberOtp(e.target.value.replace(/\D/g, ''))}
                   placeholder="e.g. 482910"
                   required
-                  className="w-full px-3 py-2.5 text-[18px] tracking-widest font-semibold text-center border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="w-full px-3 py-2.5 text-[18px] tracking-widest font-semibold text-center border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={memberVerifying}
-                className="w-full py-2.5 text-[14px] font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors"
+                className="w-full py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
               >
                 {memberVerifying ? 'Verifying OTP...' : 'Sign In to My Statements'}
               </button>

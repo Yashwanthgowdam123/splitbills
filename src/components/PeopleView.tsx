@@ -174,14 +174,14 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       {/* Top Banner & Action */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">People & Email Access</h2>
+          <h2 className="ds-page-title">People & Email Access</h2>
           <p className="text-[12px] font-normal text-slate-500 mt-1">
             Add people with email IDs to send token-based portal links, temporary login codes, and track pending vs paid shares.
           </p>
         </div>
         <button
           onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs"
+          className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] transition-colors shadow-xs"
         >
           <Plus className="w-4 h-4" />
           <span>Add Person</span>
@@ -199,7 +199,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             </p>
             <button
               onClick={openAddModal}
-              className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors"
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>Add First Person</span>
@@ -383,7 +383,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                       setCopiedLink(true);
                       setTimeout(() => setCopiedLink(false), 2000);
                     }}
-                    className="px-3 py-1.5 bg-slate-900 text-white rounded text-[12px] font-medium flex items-center gap-1"
+                    className="px-3 py-1.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded text-[12px] font-medium flex items-center gap-1"
                   >
                     {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedLink ? 'Copied' : 'Copy'}</span>
@@ -404,7 +404,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             <div className="flex justify-end">
               <button
                 onClick={() => setInviteModal(null)}
-                className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg"
               >
                 Done
               </button>
@@ -473,7 +473,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Rahul Sharma"
                   required
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
 
@@ -486,7 +486,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="e.g. rahul@example.com"
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
 
@@ -499,7 +499,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="e.g. +91 98765 43210"
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
 
@@ -512,7 +512,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   value={whatsappNumber}
                   onChange={(e) => setWhatsappNumber(e.target.value)}
                   placeholder="e.g. +91 98765 43210"
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
                 <label className="mt-2 flex items-center gap-2 text-[12px] text-slate-600 cursor-pointer">
                   <input
@@ -534,7 +534,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="e.g. Flatmate, shared food deliveries & wifi"
                   rows={2}
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 resize-none leading-relaxed"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] resize-none leading-relaxed"
                 />
               </div>
 
@@ -549,7 +549,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-xs disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors shadow-xs disabled:opacity-50"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSubmitting ? 'Saving...' : editingPerson ? 'Update Person' : 'Save Person'}</span>

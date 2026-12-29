@@ -136,14 +136,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       {/* Top Banner & Action */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">Credit Cards</h2>
+          <h2 className="ds-page-title">Credit Cards</h2>
           <p className="text-[12px] font-normal text-slate-500 mt-1">
             Manage your personal cards, networks, and due dates for automatic bill sorting.
           </p>
         </div>
         <button
           onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs"
+          className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] transition-colors shadow-xs"
         >
           <Plus className="w-4 h-4" />
           <span>Add Credit Card</span>
@@ -161,7 +161,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             </p>
             <button
               onClick={openAddModal}
-              className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors"
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>Add Your First Card</span>
@@ -309,7 +309,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     onChange={(e) => setIssuer(e.target.value)}
                     placeholder="e.g. HDFC, ICICI, Axis"
                     required
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   />
                   <datalist id="issuers-list">
                     {COMMON_ISSUERS.map((iss) => (
@@ -328,7 +328,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     onChange={(e) => setCardName(e.target.value)}
                     placeholder="e.g. Millennia, Coral, Ace"
                     required
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   />
                 </div>
               </div>
@@ -341,7 +341,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <select
                     value={network}
                     onChange={(e) => setNetwork(e.target.value as CardNetwork)}
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 bg-white"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] bg-white"
                   >
                     {NETWORKS.map((net) => (
                       <option key={net} value={net}>
@@ -361,7 +361,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     value={last4Digits}
                     onChange={(e) => setLast4Digits(e.target.value.replace(/\D/g, ''))}
                     placeholder="e.g. 4821"
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   />
                 </div>
               </div>
@@ -382,7 +382,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     }}
                     placeholder="e.g. 20th of month or 20 Oct"
                     required
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   />
                 </div>
 
@@ -396,7 +396,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     onChange={(e) => setBillDueDate(e.target.value)}
                     placeholder="e.g. 11 Nov 2026 or 11th"
                     required
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   />
                 </div>
               </div>
@@ -416,7 +416,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     value={billingDay}
                     onChange={(e) => setBillingDay(e.target.value.replace(/[^0-9]/g, ''))}
                     placeholder="12"
-                    className="w-20 px-2.5 py-1.5 text-[13px] font-semibold text-center border border-slate-300 bg-white rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    className="w-20 px-2.5 py-1.5 text-[13px] font-semibold text-center border border-slate-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   />
                 </div>
                 {(() => {
@@ -450,7 +450,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-xs disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors shadow-xs disabled:opacity-50"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSubmitting ? 'Saving...' : editingCard ? 'Update Card' : 'Save Card'}</span>

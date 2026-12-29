@@ -198,7 +198,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
               <div className="text-[13px] font-medium text-slate-600 truncate px-2">
                 {activeQrPayment.label}
               </div>
-              <div className="text-[26px] font-bold text-blue-700 tabular-nums">
+              <div className="font-display text-[28px] font-extrabold text-[#2563EB] tabular-nums tracking-tight">
                 {formatCurrency(activeQrPayment.amount)}
               </div>
               {upiConfig.upi_name && (
@@ -233,7 +233,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
                 type="button"
                 onClick={handleDownload}
                 disabled={isDownloading}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[13px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors shadow-xs disabled:opacity-50"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[13px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors shadow-xs disabled:opacity-50"
               >
                 <Download className="w-4 h-4" />
                 <span>{isDownloading ? 'Generating PNG...' : 'Download QR Code (PNG)'}</span>

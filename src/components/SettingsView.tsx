@@ -314,7 +314,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="p-8 max-w-4xl mx-auto space-y-8">
       <div>
-        <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">SplitBills Settings</h2>
+        <h2 className="ds-page-title">SplitBills Settings</h2>
         <p className="text-[12px] font-normal text-slate-500 mt-1">
           Configure UPI payment QR details, Admin Email &amp; Authenticator MFA, live Supabase database health, and backups.
         </p>
@@ -341,7 +341,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center text-white shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#0F172A] flex items-center justify-center text-white shrink-0">
               <QrCode className="w-5 h-5" />
             </div>
             <div>
@@ -380,7 +380,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={upiId}
               onChange={(e) => setUpiId(e.target.value)}
               placeholder="e.g. yourname@okicici"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
           </div>
 
@@ -393,7 +393,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={upiName}
               onChange={(e) => setUpiName(e.target.value)}
               placeholder="e.g. Yashwanth"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
           </div>
         </div>
@@ -408,7 +408,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={adminEmail}
               onChange={(e) => setAdminEmail(e.target.value)}
               placeholder="e.g. admin@yourdomain.com"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
           </div>
 
@@ -419,7 +419,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <select
               value={ownerPersonId}
               onChange={(e) => setOwnerPersonId(e.target.value)}
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             >
               <option value="">Auto-match by Admin Email</option>
               {people.map((p) => (
@@ -439,7 +439,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="submit"
             disabled={savingSettings}
-            className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+            className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
           >
             {savingSettings ? 'Saving...' : 'Save UPI & Admin Email Settings'}
           </button>
@@ -561,7 +561,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={waBusinessPhone}
               onChange={(e) => setWaBusinessPhone(e.target.value)}
               placeholder="e.g. +91 98765 43210"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
             <p className="text-[11px] text-slate-500 mt-1">
               Used for click-to-chat links (wa.me) in user portals and emails.
@@ -579,7 +579,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={waMonthlyLimit}
               onChange={(e) => setWaMonthlyLimit(Number(e.target.value))}
               placeholder="1000"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
             <p className="text-[11px] text-slate-500 mt-1">
               Eligible monthly free message allowance (default 1,000).
@@ -597,7 +597,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={waSafetyThreshold}
               onChange={(e) => setWaSafetyThreshold(Number(e.target.value))}
               placeholder="50"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
             <p className="text-[11px] text-slate-500 mt-1">
               Stops sending before quota exhaustion to avoid accidental charges.
@@ -610,7 +610,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="button"
             onClick={() => handleSaveAllSettings()}
             disabled={savingSettings}
-            className="px-4 py-2 text-[14px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+            className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
           >
             {savingSettings ? 'Saving...' : 'Save WhatsApp Settings'}
           </button>
@@ -631,7 +631,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={testPhone}
               onChange={(e) => setTestPhone(e.target.value)}
               placeholder="Recipient WhatsApp number (e.g. +91 98765 43210)"
-              className="flex-1 w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+              className="flex-1 w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
             <button
               type="submit"
@@ -762,7 +762,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center text-white shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#0F172A] flex items-center justify-center text-white shrink-0">
               <Database className="w-5 h-5" />
             </div>
             <div>
@@ -898,7 +898,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={sbUrlInput}
                     onChange={(e) => setSbUrlInput(e.target.value)}
                     placeholder="https://yourprojectref.supabase.co"
-                    className="w-full px-3 py-2 text-[13px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    className="w-full px-3 py-2 text-[13px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                     required
                   />
                 </div>
@@ -911,7 +911,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={sbKeyInput}
                     onChange={(e) => setSbKeyInput(e.target.value)}
                     placeholder="eyJhbGciOi..."
-                    className="w-full px-3 py-2 text-[13px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    className="w-full px-3 py-2 text-[13px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                     required
                   />
                 </div>
@@ -920,7 +920,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingSbOverride}
-                  className="px-4 py-2 text-[13px] font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors"
+                  className="px-4 py-2 text-[13px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
                 >
                   {savingSbOverride ? 'Testing Connection...' : 'Test & Connect Live Database'}
                 </button>

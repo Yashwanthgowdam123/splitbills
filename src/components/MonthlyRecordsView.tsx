@@ -469,7 +469,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h2 className="text-[22px] font-bold text-slate-900 tracking-tight">
+            <h2 className="ds-page-title">
               Monthly Records · {selectedMonth === 'all' ? 'All Months' : formatBillingMonth(selectedMonth)}
             </h2>
             {isArchived && (
@@ -487,7 +487,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
           <select
             value={selectedMonth}
             onChange={(e) => onSelectMonth(e.target.value)}
-            className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] font-medium text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+            className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
           >
             <option value="all">All Months</option>
             {availableMonths.map((m) => (
@@ -546,7 +546,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
           onClick={() => setSubTab('overview')}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
             subTab === 'overview'
-              ? 'bg-slate-900 text-white'
+              ? 'bg-[#2563EB] text-white shadow-xs'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
           }`}
         >
@@ -558,7 +558,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
           onClick={() => setSubTab('cards')}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
             subTab === 'cards'
-              ? 'bg-slate-900 text-white'
+              ? 'bg-[#2563EB] text-white shadow-xs'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
           }`}
         >
@@ -570,7 +570,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
           onClick={() => setSubTab('people')}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
             subTab === 'people'
-              ? 'bg-slate-900 text-white'
+              ? 'bg-[#2563EB] text-white shadow-xs'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
           }`}
         >
@@ -611,7 +611,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
                   <div className="text-[12px] font-medium text-slate-500">Total Billing</div>
-                  <div className="text-[22px] font-bold text-slate-900 mt-1 tabular-nums">
+                  <div className="font-display text-[24px] font-extrabold text-slate-900 mt-1 tabular-nums tracking-tight">
                     {formatCurrency(summary.totalBilling)}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
@@ -620,7 +620,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
                   <div className="text-[12px] font-medium text-emerald-700">Settled</div>
-                  <div className="text-[22px] font-bold text-emerald-700 mt-1 tabular-nums">
+                  <div className="font-display text-[24px] font-extrabold text-emerald-700 mt-1 tabular-nums tracking-tight">
                     {formatCurrency(summary.totalSettled)}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
@@ -629,7 +629,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
                   <div className="text-[12px] font-medium text-blue-700">Awaiting Approval</div>
-                  <div className="text-[22px] font-bold text-blue-700 mt-1 tabular-nums">
+                  <div className="font-display text-[24px] font-extrabold text-blue-700 mt-1 tabular-nums tracking-tight">
                     {formatCurrency(summary.totalPendingApproval)}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
@@ -638,7 +638,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
                   <div className="text-[12px] font-medium text-rose-700">Total Outstanding</div>
-                  <div className="text-[22px] font-bold text-rose-700 mt-1 tabular-nums">
+                  <div className="font-display text-[24px] font-extrabold text-rose-700 mt-1 tabular-nums tracking-tight">
                     {formatCurrency(summary.totalOutstanding)}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
@@ -1059,7 +1059,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                                   entryType: 'payment',
                                 });
                               }}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 text-[12px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-[12px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-md"
                             >
                               <Check className="w-3.5 h-3.5" /> Record Payment
                             </button>
@@ -1140,7 +1140,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                                                 entryType: 'payment',
                                               })
                                             }
-                                            className="px-2.5 py-1 text-[11px] font-medium text-white bg-slate-900 hover:bg-slate-800 rounded"
+                                            className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded"
                                           >
                                             Pay / Partial
                                           </button>
@@ -1277,7 +1277,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                     value={settleAmount}
                     onChange={(e) => setSettleAmount(e.target.value)}
                     required
-                    className="w-full pl-8 pr-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 tabular-nums"
+                    className="w-full pl-8 pr-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] tabular-nums"
                   />
                 </div>
               </div>
@@ -1290,7 +1290,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                   value={settleDate}
                   onChange={(e) => setSettleDate(e.target.value)}
                   required
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div>
@@ -1302,7 +1302,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                   value={settleUtr}
                   onChange={(e) => setSettleUtr(e.target.value)}
                   placeholder="e.g. 429188329104"
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div>
@@ -1314,7 +1314,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                   value={settleNote}
                   onChange={(e) => setSettleNote(e.target.value)}
                   placeholder="e.g. Partial transfer via UPI"
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -1523,7 +1523,7 @@ export const MonthlyRecordsView: React.FC<MonthlyRecordsViewProps> = ({
                     type="button"
                     disabled={reconApplying}
                     onClick={handleApplyReconciliation}
-                    className="px-4 py-2 text-[13px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
+                    className="px-4 py-2 text-[13px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg disabled:opacity-50"
                   >
                     {reconApplying ? 'Applying...' : 'Apply Selected Changes'}
                   </button>

@@ -221,8 +221,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* Top Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-[18px] font-semibold text-slate-900 tracking-tight flex items-center gap-2">
-            <CalendarDays className="w-5 h-5 text-slate-700" />
+          <h2 className="ds-section-title flex items-center gap-2">
+            <CalendarDays className="w-5 h-5 text-[#2563EB]" />
             <span>Transaction Date Calendar</span>
           </h2>
           <p className="text-[13px] text-slate-500 mt-0.5">
@@ -289,50 +289,50 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           summary.unassigned > 0 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
         } gap-4`}
       >
-        <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[#E2E8F0] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-medium text-slate-500">Total Usages</span>
-            <span className="p-1.5 rounded-lg bg-slate-100 text-slate-600">
+            <span className="text-[12px] font-medium text-[#64748B]">Total Usages</span>
+            <span className="p-1.5 rounded-lg bg-slate-100 text-[#0F172A]">
               <IndianRupee className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-[24px] font-bold text-slate-900 mt-1.5 tabular-nums">
+          <div className="font-display text-[26px] font-extrabold text-[#0F172A] mt-1.5 tabular-nums tracking-tight">
             {formatCurrency(summary.totalUsages)}
           </div>
-          <div className="text-[12px] text-slate-500 mt-1">
+          <div className="text-[12px] text-[#64748B] mt-1">
             {summary.txCount} {summary.txCount === 1 ? 'transaction' : 'transactions'} across{' '}
             {summary.activeDays} {summary.activeDays === 1 ? 'day' : 'days'}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[#E2E8F0] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-medium text-slate-500">
+            <span className="text-[12px] font-medium text-[#64748B]">
               Admin Spends{ownerPerson ? ` (${ownerPerson.name})` : ''}
             </span>
-            <span className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
+            <span className="p-1.5 rounded-lg bg-blue-50 text-[#2563EB]">
               <User className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-[24px] font-bold text-blue-700 mt-1.5 tabular-nums">
+          <div className="font-display text-[26px] font-extrabold text-[#2563EB] mt-1.5 tabular-nums tracking-tight">
             {formatCurrency(summary.adminSpends)}
           </div>
-          <div className="text-[12px] text-slate-500 mt-1">
+          <div className="text-[12px] text-[#64748B] mt-1">
             {summary.adminTxCount} {summary.adminTxCount === 1 ? 'transaction' : 'transactions'}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[#E2E8F0] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-medium text-slate-500">Spends from Others</span>
+            <span className="text-[12px] font-medium text-[#64748B]">Spends from Others</span>
             <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
               <Users className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-[24px] font-bold text-emerald-700 mt-1.5 tabular-nums">
+          <div className="font-display text-[26px] font-extrabold text-emerald-700 mt-1.5 tabular-nums tracking-tight">
             {formatCurrency(summary.othersSpends)}
           </div>
-          <div className="text-[12px] text-slate-500 mt-1">
+          <div className="text-[12px] text-[#64748B] mt-1">
             {summary.othersTxCount} {summary.othersTxCount === 1 ? 'transaction' : 'transactions'}
           </div>
         </div>
@@ -345,7 +345,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <HelpCircle className="w-4 h-4" />
               </span>
             </div>
-            <div className="text-[24px] font-bold text-amber-700 mt-1.5 tabular-nums">
+            <div className="font-display text-[26px] font-extrabold text-amber-700 mt-1.5 tabular-nums tracking-tight">
               {formatCurrency(summary.unassigned)}
             </div>
             <div className="text-[12px] text-amber-700/80 mt-1">
@@ -439,18 +439,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         setSelectedIsoDate((prev) => (prev === iso ? null : iso));
                       }
                     }}
-                    className={`relative min-h-[68px] sm:min-h-[76px] p-2 sm:px-3 sm:py-2 flex flex-col justify-between transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-slate-900 ${getIntensityClass(
+                    className={`relative min-h-[68px] sm:min-h-[76px] p-2 sm:px-3 sm:py-2 flex flex-col justify-between transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#2563EB] ${getIntensityClass(
                       data?.totalPaise || 0
-                    )} ${isSelected ? 'ring-2 ring-inset ring-slate-900 z-10' : ''}`}
+                    )} ${isSelected ? 'ring-2 ring-inset ring-[#2563EB] z-10' : ''}`}
                   >
                     {/* Date Number Row */}
                     <div className="flex items-center justify-between gap-1">
                       <span
                         className={`inline-flex items-center justify-center w-6 h-6 text-[12px] font-semibold rounded-md tabular-nums ${
                           isToday
-                            ? 'bg-slate-900 text-white'
+                            ? 'bg-[#2563EB] text-white'
                             : hasSpend
-                            ? 'text-slate-900'
+                            ? 'text-[#0F172A]'
                             : 'text-slate-400'
                         }`}
                       >

@@ -88,39 +88,39 @@ export const Header: React.FC<HeaderProps> = ({
   ).sort((a, b) => b.localeCompare(a));
 
   return (
-    <header className="h-16 px-6 lg:px-8 border-b border-slate-200/80 bg-white flex items-center justify-between gap-4 sticky top-0 z-10 print:hidden shrink-0">
+    <header className="h-16 px-6 lg:px-8 border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-4 sticky top-0 z-10 print:hidden shrink-0">
       {/* Left: Breadcrumbs & Section Title */}
       <div className="flex items-center gap-2 min-w-0">
-        <span className="text-[13px] font-medium text-slate-500 whitespace-nowrap hidden sm:inline">
+        <span className="text-[12px] font-medium text-[#64748B] whitespace-nowrap hidden sm:inline">
           {details.breadcrumb}
         </span>
         <span className="text-slate-300 hidden sm:inline">/</span>
-        <h1 className="text-[15px] font-semibold text-slate-900 tracking-tight truncate">
+        <h1 className="font-display text-[16px] font-bold text-[#0F172A] tracking-tight truncate">
           {details.title}
         </h1>
       </div>
 
       {/* Center: Global Billing Month Selector */}
       <div
-        className="flex items-center bg-slate-50 border border-slate-200 rounded-lg p-0.5 shrink-0"
+        className="flex items-center bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-0.5 shrink-0 focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-100 transition-all"
         title="Global Billing Month — filters Dashboard, Monthly Records, Bill Sorting, My Share, and Alerts"
       >
         <button
           type="button"
           onClick={() => handleStepMonth(-1)}
-          className="p-1.5 rounded-md text-slate-600 hover:bg-white hover:text-slate-900 transition-colors"
+          className="p-1.5 rounded-md text-[#64748B] hover:bg-white hover:text-[#2563EB] transition-colors"
           aria-label="Previous billing month"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
         </button>
 
         <div className="flex items-center gap-1.5 px-1.5">
-          <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          <Calendar className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
           <select
             aria-label="Select billing month"
             value={isAllMonths ? 'all' : selectedMonth}
             onChange={(e) => onSelectMonth(e.target.value)}
-            className="bg-transparent text-[12px] font-semibold text-slate-900 focus:outline-none cursor-pointer pr-1"
+            className="bg-transparent text-[13px] font-semibold text-[#0F172A] focus:outline-none cursor-pointer pr-1 tabular-nums"
           >
             {optionMonths.map((m) => (
               <option key={m} value={m}>

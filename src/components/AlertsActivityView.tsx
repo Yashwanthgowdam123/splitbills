@@ -163,7 +163,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-[20px] font-semibold text-slate-900 tracking-tight">
+          <h2 className="ds-page-title">
             Admin Alerts, Approvals & Security Logs
           </h2>
           <p className="text-[12px] font-normal text-slate-500 mt-1">
@@ -187,10 +187,10 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         <button
           onClick={() => setSubTab('approvals')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
             subTab === 'approvals'
-              ? 'bg-slate-900 text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-[#2563EB] text-white shadow-xs'
+              : 'bg-white text-slate-600 border border-[#E2E8F0] hover:bg-slate-50 hover:text-[#0F172A]'
           }`}
         >
           <Bell className="w-4 h-4" />
@@ -204,10 +204,10 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
 
         <button
           onClick={() => setSubTab('notifications')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
             subTab === 'notifications'
-              ? 'bg-slate-900 text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-[#2563EB] text-white shadow-xs'
+              : 'bg-white text-slate-600 border border-[#E2E8F0] hover:bg-slate-50 hover:text-[#0F172A]'
           }`}
         >
           <Mail className="w-4 h-4" />
@@ -221,10 +221,10 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
 
         <button
           onClick={() => setSubTab('logins')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
             subTab === 'logins'
-              ? 'bg-slate-900 text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-[#2563EB] text-white shadow-xs'
+              : 'bg-white text-slate-600 border border-[#E2E8F0] hover:bg-slate-50 hover:text-[#0F172A]'
           }`}
         >
           <LogIn className="w-4 h-4" />
@@ -252,7 +252,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <select
                   value={directPersonId || people[0]?.id || ''}
                   onChange={(e) => setDirectPersonId(e.target.value)}
-                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
                 >
                   {people.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -264,7 +264,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <select
                   value={directCardId}
                   onChange={(e) => setDirectCardId(e.target.value)}
-                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
                 >
                   <option value="all">All Pending Cards</option>
                   {cards.map((c) => (
@@ -277,7 +277,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <select
                   value={directMonth}
                   onChange={(e) => setDirectMonth(e.target.value)}
-                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
                 >
                   <option value="all">All Months</option>
                   {monthOptions.map((m) => (
@@ -313,7 +313,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               <select
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
-                className="px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 shrink-0"
+                className="px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB] shrink-0"
               >
                 <option value="all">All Billing Months</option>
                 {monthOptions.map((m) => (
@@ -354,7 +354,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                           </span>
                         )}
                         {req.is_partial && (
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-[#2563EB] border border-blue-200">
                             Partial
                           </span>
                         )}
@@ -389,7 +389,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                     <div className="flex items-center gap-4 shrink-0">
                       <div className="text-right">
                         <div className="text-[11px] text-slate-400 font-medium">Claimed Paid</div>
-                        <div className="text-[20px] font-bold text-slate-900 tabular-nums">
+                        <div className="font-display text-[20px] font-extrabold text-[#0F172A] tabular-nums tracking-tight">
                           {formatCurrency(req.amount)}
                         </div>
                       </div>
@@ -661,7 +661,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                                 log.delivery_status === 'sent' || log.delivery_status === 'delivered' || log.delivery_status === 'read'
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : log.delivery_status === 'skipped_outside_window'
-                                  ? 'bg-purple-50 text-purple-700'
+                                  ? 'bg-slate-100 text-[#64748B]'
                                   : log.delivery_status === 'fallback_email'
                                   ? 'bg-amber-50 text-amber-800'
                                   : log.delivery_status === 'simulated'
@@ -800,7 +800,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                   placeholder="e.g. UTR not found in bank statement, or amount mismatch."
                   rows={3}
                   required
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 text-[13px] border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div className="flex items-center justify-end gap-3">
