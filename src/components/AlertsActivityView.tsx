@@ -175,7 +175,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
           <button
             onClick={handleRefresh}
             disabled={isRefreshing}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-slate-700 bg-white border border-[#B8C5D6] hover:border-[#94A3B8] hover:bg-slate-50 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -184,13 +184,13 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#C1CDDC] pb-3">
         <button
           onClick={() => setSubTab('approvals')}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
             subTab === 'approvals'
               ? 'bg-[#2563EB] text-white shadow-xs'
-              : 'bg-white text-slate-600 border border-[#E2E8F0] hover:bg-slate-50 hover:text-[#0F172A]'
+              : 'bg-white text-slate-600 border border-[#CBD5E1] hover:bg-slate-50 hover:text-[#0F172A]'
           }`}
         >
           <Bell className="w-4 h-4" />
@@ -207,7 +207,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
             subTab === 'notifications'
               ? 'bg-[#2563EB] text-white shadow-xs'
-              : 'bg-white text-slate-600 border border-[#E2E8F0] hover:bg-slate-50 hover:text-[#0F172A]'
+              : 'bg-white text-slate-600 border border-[#CBD5E1] hover:bg-slate-50 hover:text-[#0F172A]'
           }`}
         >
           <Mail className="w-4 h-4" />
@@ -224,7 +224,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
             subTab === 'logins'
               ? 'bg-[#2563EB] text-white shadow-xs'
-              : 'bg-white text-slate-600 border border-[#E2E8F0] hover:bg-slate-50 hover:text-[#0F172A]'
+              : 'bg-white text-slate-600 border border-[#CBD5E1] hover:bg-slate-50 hover:text-[#0F172A]'
           }`}
         >
           <LogIn className="w-4 h-4" />
@@ -240,7 +240,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
           {people.length > 0 && (
             <form
               onSubmit={handleDirectMark}
-              className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs flex flex-col lg:flex-row lg:items-end justify-between gap-4"
+              className="bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs flex flex-col lg:flex-row lg:items-end justify-between gap-4"
             >
               <div className="space-y-1">
                 <h3 className="text-[15px] font-semibold text-slate-900">Direct Mark as Paid</h3>
@@ -252,7 +252,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <select
                   value={directPersonId || people[0]?.id || ''}
                   onChange={(e) => setDirectPersonId(e.target.value)}
-                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                  className="px-3 py-2 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
                 >
                   {people.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -264,7 +264,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <select
                   value={directCardId}
                   onChange={(e) => setDirectCardId(e.target.value)}
-                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                  className="px-3 py-2 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
                 >
                   <option value="all">All Pending Cards</option>
                   {cards.map((c) => (
@@ -277,7 +277,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <select
                   value={directMonth}
                   onChange={(e) => setDirectMonth(e.target.value)}
-                  className="px-3 py-2 border border-slate-200 rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                  className="px-3 py-2 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB]"
                 >
                   <option value="all">All Months</option>
                   {monthOptions.map((m) => (
@@ -300,8 +300,8 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
           )}
 
           {/* Pending Approval Queue */}
-          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-            <div className="p-5 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+            <div className="p-5 border-b border-[#C1CDDC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-[16px] font-semibold text-slate-900">
                   Pending Payment Requests ({pendingRequests.length})
@@ -313,7 +313,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               <select
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
-                className="px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB] shrink-0"
+                className="px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB] shrink-0"
               >
                 <option value="all">All Billing Months</option>
                 {monthOptions.map((m) => (
@@ -333,7 +333,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-[#D8E0EA]">
                 {pendingRequests.map((req) => (
                   <div
                     key={req.id}
@@ -422,8 +422,8 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
 
           {/* Resolved History */}
           {resolvedRequests.length > 0 && (
-            <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-              <div className="p-4 border-b border-slate-200/80 bg-slate-50/60">
+            <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+              <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60">
                 <h4 className="text-[14px] font-semibold text-slate-800">
                   Resolved Payment Requests ({resolvedRequests.length})
                 </h4>
@@ -431,7 +431,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-[13px]">
                   <thead>
-                    <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold">
+                    <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold">
                       <th className="py-3 px-4">Member</th>
                       <th className="py-3 px-4">Scope</th>
                       <th className="py-3 px-4">UTR / Note</th>
@@ -440,7 +440,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                       <th className="py-3 px-4 text-right">Resolved At</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-[#D8E0EA]">
                     {resolvedRequests.map((req) => (
                       <tr key={req.id} className="hover:bg-slate-50/40">
                         <td className="py-3 px-4 font-medium text-slate-900">{req.person_name}</td>
@@ -487,8 +487,8 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
       {subTab === 'notifications' && (
         <div className="space-y-5">
           {/* WhatsApp & Email Quota Metrics Dashboard */}
-          <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#D8E0EA] pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center text-white shrink-0">
                   <MessageSquare className="w-4 h-4" />
@@ -509,7 +509,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              <div className="p-3 bg-slate-50/70 border border-slate-200/60 rounded-lg">
+              <div className="p-3 bg-slate-50/70 border border-[#CBD5E1] rounded-lg">
                 <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Sent Today</div>
                 <div className="text-[18px] font-bold text-slate-900 mt-1 tabular-nums">
                   {notificationLogs.filter((n) => n.channel === 'whatsapp' && n.created_at.startsWith(new Date().toISOString().slice(0, 10)) && n.delivery_status !== 'skipped_outside_window').length}
@@ -517,7 +517,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <div className="text-[10px] text-slate-400 mt-0.5">WhatsApp Messages</div>
               </div>
 
-              <div className="p-3 bg-slate-50/70 border border-slate-200/60 rounded-lg">
+              <div className="p-3 bg-slate-50/70 border border-[#CBD5E1] rounded-lg">
                 <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Sent This Month</div>
                 <div className="text-[18px] font-bold text-slate-900 mt-1 tabular-nums">
                   {notificationLogs.filter((n) => n.channel === 'whatsapp' && n.created_at.startsWith(new Date().toISOString().slice(0, 7)) && n.delivery_status !== 'skipped_outside_window').length}
@@ -538,7 +538,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <div className="text-[10px] text-emerald-600 mt-0.5">Safety Buffer: {appSettings?.whatsapp?.safety_threshold ?? 50}</div>
               </div>
 
-              <div className="p-3 bg-slate-50/70 border border-slate-200/60 rounded-lg">
+              <div className="p-3 bg-slate-50/70 border border-[#CBD5E1] rounded-lg">
                 <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">24h Windows</div>
                 <div className="text-[18px] font-bold text-slate-900 mt-1 tabular-nums">
                   {people.filter((p) => {
@@ -550,7 +550,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 <div className="text-[10px] text-slate-400 mt-0.5">Active Customer Windows</div>
               </div>
 
-              <div className="p-3 bg-slate-50/70 border border-slate-200/60 rounded-lg col-span-2 sm:col-span-1">
+              <div className="p-3 bg-slate-50/70 border border-[#CBD5E1] rounded-lg col-span-2 sm:col-span-1">
                 <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Skipped / Fallback</div>
                 <div className="text-[18px] font-bold text-slate-900 mt-1 tabular-nums">
                   {notificationLogs.filter((n) => n.channel === 'whatsapp' && (n.delivery_status === 'skipped_outside_window' || n.delivery_status === 'fallback_email')).length}
@@ -561,8 +561,8 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
           </div>
 
           {/* Notifications Log List with Channel Filters */}
-          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-            <div className="p-5 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+            <div className="p-5 border-b border-[#C1CDDC] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h3 className="text-[16px] font-semibold text-slate-900">
                   Notification Delivery History
@@ -573,7 +573,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-[12px]">
+                <div className="inline-flex rounded-lg border border-[#CBD5E1] p-0.5 bg-slate-50 text-[12px]">
                   <button
                     onClick={() => setChannelFilter('all')}
                     className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
@@ -633,7 +633,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               }
 
               return (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-[#D8E0EA]">
                   {displayed.map((log) => {
                     const isWa = log.channel === 'whatsapp';
                     return (
@@ -718,8 +718,8 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
 
       {/* TAB 3: LOGIN HISTORY */}
       {subTab === 'logins' && (
-        <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-          <div className="p-5 border-b border-slate-200/80">
+        <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+          <div className="p-5 border-b border-[#C1CDDC]">
             <h3 className="text-[16px] font-semibold text-slate-900">Admin & Member Login History</h3>
             <p className="text-[12px] text-slate-500 mt-0.5">
               Audit trail of successful and failed logins across Admin unlock and Member Email+Code Portal sessions.
@@ -734,7 +734,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
-                  <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold">
+                  <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold">
                     <th className="py-3 px-4">User</th>
                     <th className="py-3 px-4">Role</th>
                     <th className="py-3 px-4">Method</th>
@@ -743,7 +743,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                     <th className="py-3 px-4 text-right">Time</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[#D8E0EA]">
                   {loginLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50/40">
                       <td className="py-3 px-4">
@@ -775,7 +775,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
       {/* Reject Reason Modal */}
       {rejectingRequest && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl space-y-4">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-md w-full shadow-xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-[16px] font-semibold text-slate-900">Reject Payment Request</h3>
               <button
@@ -800,7 +800,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                   placeholder="e.g. UTR not found in bank statement, or amount mismatch."
                   rows={3}
                   required
-                  className="w-full px-3 py-2 text-[13px] border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[13px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div className="flex items-center justify-end gap-3">

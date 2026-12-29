@@ -16,15 +16,30 @@
   --color-surface: #ffffff;
   --color-text-primary: #0f172a;
   --color-text-secondary: #64748b;
-  --color-border-cool: #e2e8f0;
+  --color-border-cool: #cbd5e1;
+  --border-default: #cbd5e1;
+  --border-strong: #c1cddc;
+  --border-subtle: #d8e0ea;
+  --border-grid: #d1dae6;
+  --border-input: #b8c5d6;
+  --border-hover: #94a3b8;
+  --border-focus: #2563eb;
 }
 
 @layer base {
   :root {
+    --border-default: #cbd5e1;
+    --border-strong: #c1cddc;
+    --border-subtle: #d8e0ea;
+    --border-grid: #d1dae6;
+    --border-input: #b8c5d6;
+    --border-hover: #94a3b8;
+    --border-focus: #2563eb;
+
     --sb-bg: #f8fafc;
     --sb-card: #ffffff;
     --sb-elevated: #f1f5f9;
-    --sb-border: #e2e8f0;
+    --sb-border: var(--border-default);
     --sb-text-primary: #0f172a;
     --sb-text-secondary: #64748b;
     --sb-accent: #2563eb;
@@ -35,10 +50,18 @@
   }
 
   .dark {
+    --border-default: #334155;
+    --border-strong: #475569;
+    --border-subtle: #1e293b;
+    --border-grid: #334155;
+    --border-input: #475569;
+    --border-hover: #64748b;
+    --border-focus: #3b82f6;
+
     --sb-bg: #0b1120;
     --sb-card: #111827;
     --sb-elevated: #1e293b;
-    --sb-border: #334155;
+    --sb-border: var(--border-default);
     --sb-text-primary: #f8fafc;
     --sb-text-secondary: #94a3b8;
     --sb-accent: #3b82f6;
@@ -99,7 +122,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Global enterprise table styling */
+  /* Global enterprise table styling with crisp 1px row & column separation */
   table thead th {
     background-color: #f8fafc;
     color: #64748b;
@@ -108,12 +131,25 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  table thead th:not(:last-child) {
+    border-right: 1px solid var(--border-subtle);
   }
 
   table tbody td {
     font-size: 13px;
     font-weight: 500;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  table tbody tr:last-child td {
+    border-bottom-color: transparent;
+  }
+
+  table tbody td:not(:last-child) {
+    border-right: 1px solid var(--border-subtle);
   }
 
   table tbody tr {
@@ -127,7 +163,16 @@
   .dark table thead th {
     background-color: #1e293b;
     color: #94a3b8;
-    border-bottom-color: #334155;
+    border-bottom-color: var(--border-strong);
+  }
+
+  .dark table thead th:not(:last-child),
+  .dark table tbody td:not(:last-child) {
+    border-right-color: var(--border-subtle);
+  }
+
+  .dark table tbody td {
+    border-bottom-color: var(--border-subtle);
   }
 
   .dark table tbody tr:hover {
@@ -185,7 +230,7 @@
 
   .ds-card {
     background-color: var(--sb-card);
-    border: 1px solid var(--sb-border);
+    border: 1px solid var(--border-default);
     border-radius: 12px;
     box-shadow: var(--sb-shadow-card);
   }
@@ -199,7 +244,7 @@
 
   .dark .ds-navy-hero {
     background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-    border-color: #334155;
+    border-color: var(--border-strong);
   }
 }
 

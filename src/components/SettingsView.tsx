@@ -337,9 +337,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* SECTION 1: Website UPI QR & Resend Admin Email Settings */}
       <form
         onSubmit={handleSaveAllSettings}
-        className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-5"
+        className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-5"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D8E0EA] pb-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#0F172A] flex items-center justify-center text-white shrink-0">
               <QrCode className="w-5 h-5" />
@@ -380,7 +380,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={upiId}
               onChange={(e) => setUpiId(e.target.value)}
               placeholder="e.g. yourname@okicici"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
           </div>
 
@@ -393,7 +393,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={upiName}
               onChange={(e) => setUpiName(e.target.value)}
               placeholder="e.g. Yashwanth"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
           </div>
         </div>
@@ -408,7 +408,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={adminEmail}
               onChange={(e) => setAdminEmail(e.target.value)}
               placeholder="e.g. admin@yourdomain.com"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
           </div>
 
@@ -419,7 +419,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <select
               value={ownerPersonId}
               onChange={(e) => setOwnerPersonId(e.target.value)}
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             >
               <option value="">Auto-match by Admin Email</option>
               {people.map((p) => (
@@ -447,8 +447,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </form>
 
       {/* SECTION 2: Official Meta WhatsApp Cloud API Integration (Free-Only Mode) */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D8E0EA] pb-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white shrink-0 shadow-xs">
               <MessageSquare className="w-5 h-5" />
@@ -488,7 +488,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* WhatsApp Channel Toggles */}
         <div className="space-y-4">
-          <div className="flex items-start justify-between gap-4 p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl">
+          <div className="flex items-start justify-between gap-4 p-3.5 bg-slate-50/70 border border-[#CBD5E1] rounded-xl">
             <div className="space-y-0.5">
               <div className="text-[13px] font-semibold text-slate-900">Enable WhatsApp Messaging Channel</div>
               <p className="text-[12px] text-slate-500">
@@ -502,7 +502,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) => setWaEnabled(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
             </label>
           </div>
 
@@ -527,11 +527,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) => setWaFreeOnly(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
             </label>
           </div>
 
-          <div className="flex items-start justify-between gap-4 p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl">
+          <div className="flex items-start justify-between gap-4 p-3.5 bg-slate-50/70 border border-[#CBD5E1] rounded-xl">
             <div className="space-y-0.5">
               <div className="text-[13px] font-semibold text-slate-900">Resend Email Fallback</div>
               <p className="text-[12px] text-slate-500">
@@ -545,7 +545,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) => setWaEmailFallback(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
             </label>
           </div>
         </div>
@@ -561,7 +561,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={waBusinessPhone}
               onChange={(e) => setWaBusinessPhone(e.target.value)}
               placeholder="e.g. +91 98765 43210"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
             <p className="text-[11px] text-slate-500 mt-1">
               Used for click-to-chat links (wa.me) in user portals and emails.
@@ -579,7 +579,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={waMonthlyLimit}
               onChange={(e) => setWaMonthlyLimit(Number(e.target.value))}
               placeholder="1000"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
             <p className="text-[11px] text-slate-500 mt-1">
               Eligible monthly free message allowance (default 1,000).
@@ -597,7 +597,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={waSafetyThreshold}
               onChange={(e) => setWaSafetyThreshold(Number(e.target.value))}
               placeholder="50"
-              className="w-full px-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
             <p className="text-[11px] text-slate-500 mt-1">
               Stops sending before quota exhaustion to avoid accidental charges.
@@ -617,7 +617,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {/* Test Message Box */}
-        <div className="pt-4 border-t border-slate-100">
+        <div className="pt-4 border-t border-[#D8E0EA]">
           <h4 className="text-[14px] font-semibold text-slate-900 mb-1">
             Send WhatsApp Test Notification
           </h4>
@@ -631,7 +631,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={testPhone}
               onChange={(e) => setTestPhone(e.target.value)}
               placeholder="Recipient WhatsApp number (e.g. +91 98765 43210)"
-              className="flex-1 w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="flex-1 w-full px-3 py-2 text-[13px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             />
             <button
               type="submit"
@@ -645,7 +645,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {/* Webhook Callback & Meta Verification Guide */}
-        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+        <div className="p-4 bg-slate-50 border border-[#CBD5E1] rounded-xl space-y-3">
           <div className="flex items-center justify-between">
             <div className="text-[13px] font-semibold text-slate-900">
               Meta Webhook Configuration Details
@@ -665,7 +665,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <span className="text-slate-500 font-medium">Callback URL:</span>
               <div className="mt-1 flex items-center gap-2">
-                <code className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded text-slate-800 font-mono text-[11px] truncate">
+                <code className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-slate-800 font-mono text-[11px] truncate">
                   {typeof window !== 'undefined'
                     ? `${window.location.origin}/api/whatsapp/webhook`
                     : '/api/whatsapp/webhook'}
@@ -678,7 +678,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     setCopiedWebhookUrl(true);
                     setTimeout(() => setCopiedWebhookUrl(false), 2000);
                   }}
-                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded hover:bg-slate-100 text-slate-700"
+                  className="px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded hover:bg-slate-100 text-slate-700"
                 >
                   {copiedWebhookUrl ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
@@ -688,7 +688,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <span className="text-slate-500 font-medium">Webhook Verify Token:</span>
               <div className="mt-1 flex items-center gap-2 flex-wrap">
-                <code className="px-2.5 py-1.5 bg-white border border-slate-200 rounded text-slate-800 font-mono text-[11px]">
+                <code className="px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-slate-800 font-mono text-[11px]">
                   WHATSAPP_VERIFY_TOKEN
                 </code>
                 <span className="text-[11px] text-slate-500">
@@ -701,7 +701,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* SECTION 2: Admin Authenticator MFA Panel */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-4">
+      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
@@ -727,27 +727,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {rotatedMfaData && (
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+          <div className="p-4 bg-slate-50 border border-[#CBD5E1] rounded-xl space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center gap-4">
               <img
                 src={rotatedMfaData.qrUrl}
                 alt="New MFA QR Code"
-                className="w-32 h-32 rounded-lg bg-white p-1 border border-slate-200 shrink-0"
+                className="w-32 h-32 rounded-lg bg-white p-1 border border-[#CBD5E1] shrink-0"
               />
               <div className="space-y-2 text-[12px] text-slate-600">
                 <div className="font-semibold text-slate-900">New Authenticator Secret Active</div>
                 <p>Scan this QR code with your Authenticator App. Previous authenticator codes are now replaced.</p>
-                <div className="font-mono text-[12px] bg-white px-2.5 py-1.5 border border-slate-200 rounded text-slate-800 inline-block">
+                <div className="font-mono text-[12px] bg-white px-2.5 py-1.5 border border-[#CBD5E1] rounded text-slate-800 inline-block">
                   {rotatedMfaData.manualSecret}
                 </div>
               </div>
             </div>
             {rotatedMfaData.recoveryCodes.length > 0 && (
-              <div className="pt-2 border-t border-slate-200">
+              <div className="pt-2 border-t border-[#C1CDDC]">
                 <div className="text-[12px] font-semibold text-slate-700 mb-1.5">New One-Time Recovery Codes</div>
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-[12px] font-mono">
                   {rotatedMfaData.recoveryCodes.map((c) => (
-                    <div key={c} className="bg-white border border-slate-200 rounded px-2 py-1 text-center text-slate-800">
+                    <div key={c} className="bg-white border border-[#CBD5E1] rounded px-2 py-1 text-center text-slate-800">
                       {c}
                     </div>
                   ))}
@@ -759,8 +759,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* SECTION 3: Live Database Connection & Schema */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D8E0EA] pb-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#0F172A] flex items-center justify-center text-white shrink-0">
               <Database className="w-5 h-5" />
@@ -790,7 +790,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   : isSupabaseConnected && !dbHealthy
                   ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                  : 'bg-slate-100 text-slate-600 border border-[#CBD5E1]'
               }`}
             >
               {isSupabaseConnected && dbHealthy ? (
@@ -843,7 +843,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
-          <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-1">
+          <div className="p-4 bg-slate-50/80 rounded-xl border border-[#CBD5E1] space-y-1">
             <div className="text-slate-500 font-medium text-[12px] flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
               <span>Database Mode</span>
@@ -857,7 +857,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-1">
+          <div className="p-4 bg-slate-50/80 rounded-xl border border-[#CBD5E1] space-y-1">
             <div className="text-slate-500 font-medium text-[12px] flex items-center gap-1.5">
               <Layers className="w-4 h-4 text-slate-400" />
               <span>Storage Bucket</span>
@@ -883,7 +883,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {showOverrideForm && (
             <form
               onSubmit={handleConnectSupabaseOverride}
-              className="mt-3 p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3"
+              className="mt-3 p-4 bg-slate-50 border border-[#CBD5E1] rounded-xl space-y-3"
             >
               <div className="text-[12px] text-slate-600">
                 Test and connect your active Supabase project immediately (for permanent persistence across restarts, also save <span className="font-mono">SUPABASE_URL</span> &amp; <span className="font-mono">SUPABASE_ANON_KEY</span> in Environment Variables / Secrets).
@@ -898,7 +898,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={sbUrlInput}
                     onChange={(e) => setSbUrlInput(e.target.value)}
                     placeholder="https://yourprojectref.supabase.co"
-                    className="w-full px-3 py-2 text-[13px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2 text-[13px] bg-white border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                     required
                   />
                 </div>
@@ -911,7 +911,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={sbKeyInput}
                     onChange={(e) => setSbKeyInput(e.target.value)}
                     placeholder="eyJhbGciOi..."
-                    className="w-full px-3 py-2 text-[13px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2 text-[13px] bg-white border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                     required
                   />
                 </div>
@@ -929,7 +929,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
 
-        <div className="pt-4 border-t border-slate-100 space-y-5">
+        <div className="pt-4 border-t border-[#D8E0EA] space-y-5">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -973,7 +973,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            <pre className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 text-[12px] font-normal text-slate-700 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+            <pre className="p-3.5 bg-slate-50/80 rounded-lg border border-[#CBD5E1] text-[12px] font-normal text-slate-700 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
               {SUPABASE_SQL_SCHEMA}
             </pre>
           </div>
@@ -981,7 +981,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* SECTION 4: Data Backup & Restore */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs space-y-4">
+      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-4">
         <div>
           <h3 className="text-[16px] font-semibold text-slate-900">Backup &amp; Data Portability</h3>
           <p className="text-[12px] font-normal text-slate-500 mt-0.5">

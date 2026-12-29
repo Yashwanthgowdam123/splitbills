@@ -189,7 +189,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       </div>
 
       {/* People Table */}
-      <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
+      <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
         {people.length === 0 ? (
           <div className="p-12 text-center">
             <Users className="w-10 h-10 text-slate-300 mx-auto mb-3" />
@@ -209,7 +209,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold text-[13px]">
+                <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold text-[13px]">
                   <th className="py-3.5 px-4 font-semibold">Person</th>
                   <th className="py-3.5 px-4 font-semibold">Email & Contact</th>
                   <th className="py-3.5 px-4 text-right font-semibold">Pending</th>
@@ -218,7 +218,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   <th className="py-3.5 px-4 text-right font-semibold">Portal & Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
+              <tbody className="divide-y divide-[#D8E0EA] text-[14px] text-slate-700 font-normal">
                 {people.map((person) => {
                   const stats = getStats(person.id);
                   return (
@@ -260,7 +260,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                                 </span>
                               )}
                             {person.whatsapp_consent === false && (
-                              <span className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 text-slate-500 rounded text-[10px] font-medium">
+                              <span className="px-1.5 py-0.5 bg-slate-100 border border-[#CBD5E1] text-slate-500 rounded text-[10px] font-medium">
                                 Opted Out
                               </span>
                             )}
@@ -339,7 +339,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       {/* Invite Result Modal */}
       {inviteModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-lg w-full shadow-xl space-y-4">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-lg w-full shadow-xl space-y-4">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2
@@ -367,7 +367,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                 : `Resend API key is not configured yet (${inviteModal.errorMessage || 'preview mode'}), so you can copy and share this link and temporary code directly, or configure RESEND_API_KEY in Secrets.`}
             </p>
 
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5 text-[12px]">
+            <div className="p-3.5 bg-slate-50 border border-[#CBD5E1] rounded-lg space-y-2.5 text-[12px]">
               <div>
                 <div className="font-medium text-slate-500">Portal URL</div>
                 <div className="mt-1 flex items-center gap-2">
@@ -375,7 +375,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                     type="text"
                     readOnly
                     value={inviteModal.portalUrl}
-                    className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded text-[12px] text-slate-700"
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-[12px] text-slate-700"
                   />
                   <button
                     onClick={() => {
@@ -416,7 +416,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       {/* Delete Confirmation Modal */}
       {deleteConfirmId && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-lg">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-md w-full shadow-lg">
             <h3 className="text-[16px] font-semibold text-slate-900">Delete Person</h3>
             <p className="text-[13px] font-normal text-slate-500 mt-2 leading-relaxed">
               Are you sure you want to remove this person? Any transactions currently assigned to them will become unassigned.
@@ -442,8 +442,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       {/* Add / Edit Person Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-md w-full shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#D8E0EA] pb-4">
               <h3 className="text-[16px] font-semibold text-slate-900">
                 {editingPerson ? 'Edit Person' : 'Add New Person'}
               </h3>
@@ -473,7 +473,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Rahul Sharma"
                   required
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
 
@@ -486,7 +486,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="e.g. rahul@example.com"
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
 
@@ -499,7 +499,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="e.g. +91 98765 43210"
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
 
@@ -512,14 +512,14 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   value={whatsappNumber}
                   onChange={(e) => setWhatsappNumber(e.target.value)}
                   placeholder="e.g. +91 98765 43210"
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
                 <label className="mt-2 flex items-center gap-2 text-[12px] text-slate-600 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={whatsappConsent}
                     onChange={(e) => setWhatsappConsent(e.target.checked)}
-                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                    className="rounded border-[#B8C5D6] hover:border-[#94A3B8] text-emerald-600 focus:ring-emerald-600"
                   />
                   <span>Allow free 24h-window WhatsApp payment notifications</span>
                 </label>
@@ -534,11 +534,11 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="e.g. Flatmate, shared food deliveries & wifi"
                   rows={2}
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] resize-none leading-relaxed"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] resize-none leading-relaxed"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#D8E0EA]">
                 <button
                   type="button"
                   onClick={closeModal}

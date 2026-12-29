@@ -180,7 +180,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
   return (
     <div className="p-8 max-w-5xl mx-auto space-y-8">
       {/* Top Section: Header & Person Selector */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <h2 className="ds-page-title">
             My Share · {activeMonthFilter ? formatBillingMonth(activeMonthFilter) : 'All Months'}
@@ -198,7 +198,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
             id="person-select"
             value={selectedPersonId}
             onChange={(e) => setSelectedPersonId(e.target.value)}
-            className="px-3.5 py-2 border border-[#E2E8F0] rounded-lg text-[13px] font-medium text-[#0F172A] bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] min-w-[200px]"
+            className="px-3.5 py-2 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-medium text-[#0F172A] bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] min-w-[200px]"
           >
             {people.length === 0 && <option value="">No people registered</option>}
             {people.map((p) => (
@@ -221,7 +221,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
       )}
 
       {!selectedPerson ? (
-        <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center">
+        <div className="bg-white rounded-xl border border-[#CBD5E1] p-12 text-center">
           <Users className="w-10 h-10 text-slate-300 mx-auto mb-3" />
           <h3 className="text-[16px] font-semibold text-slate-800">No person selected</h3>
           <p className="text-[13px] font-normal text-slate-500 mt-1">
@@ -229,7 +229,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
           </p>
         </div>
       ) : shareData && shareData.cardSummaries.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center space-y-2">
+        <div className="bg-white rounded-xl border border-[#CBD5E1] p-12 text-center space-y-2">
           <FileCheck className="w-10 h-10 text-slate-300 mx-auto mb-1" />
           <h3 className="text-[16px] font-semibold text-slate-800">
             No expenses assigned to {selectedPerson.name}
@@ -254,7 +254,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
             </div>
           )}
           {/* Statement Preview Header Banner */}
-          <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 text-[12px] text-slate-500">
                 <span className="font-semibold uppercase tracking-wider">Payment Statement</span>
@@ -284,7 +284,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="text-right sm:pr-5 sm:border-r sm:border-slate-200/80">
+              <div className="text-right sm:pr-5 sm:border-r sm:border-[#C1CDDC]">
                 <div className="text-[12px] font-medium text-slate-500">
                   {shareData.totalPending > 0 ? 'Pending Payable' : 'Grand Total'}
                 </div>
@@ -296,7 +296,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
               <div className="flex items-center gap-2.5">
                 <button
                   onClick={handlePrintPdf}
-                  className="p-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg transition-colors shadow-2xs"
+                  className="p-2.5 border border-[#B8C5D6] hover:border-[#94A3B8] hover:bg-slate-50 text-slate-600 rounded-lg transition-colors shadow-2xs"
                   title="Print Preview"
                 >
                   <Printer className="w-4 h-4" />
@@ -314,7 +314,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
           </div>
 
           {/* Interactive UPI QR Payment Request Panel */}
-          <div className="bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="space-y-3 flex-1">
                 <div className="flex items-center gap-2">
@@ -334,7 +334,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                     className={`px-3.5 py-2 rounded-lg text-[13px] font-semibold border transition-colors ${
                       selectedPayTarget === 'all'
                         ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                        : 'bg-slate-50 text-slate-700 border-[#E2E8F0] hover:bg-blue-50/60 hover:border-blue-200'
+                        : 'bg-slate-50 text-slate-700 border-[#CBD5E1] hover:bg-blue-50/60 hover:border-blue-200'
                     }`}
                   >
                     Pay Total ({formatCurrency(shareData.totalPending > 0 ? shareData.totalPending : shareData.grandTotal)})
@@ -346,7 +346,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                       className={`px-3.5 py-2 rounded-lg text-[13px] font-semibold border transition-colors ${
                         selectedPayTarget === c.cardId
                           ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                          : 'bg-slate-50 text-slate-700 border-[#E2E8F0] hover:bg-blue-50/60 hover:border-blue-200'
+                          : 'bg-slate-50 text-slate-700 border-[#CBD5E1] hover:bg-blue-50/60 hover:border-blue-200'
                       }`}
                     >
                       {c.cardName} ({formatCurrency(c.pendingAmount)})
@@ -415,8 +415,8 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
           </div>
 
           {/* Section 1: Summary Table */}
-          <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-            <div className="p-4 border-b border-slate-200/80 bg-slate-50/60 flex items-center justify-between">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+            <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60 flex items-center justify-between">
               <h4 className="text-[13px] font-semibold text-slate-900 uppercase tracking-wider">
                 Card-Wise Summary Table
               </h4>
@@ -440,7 +440,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold text-[13px]">
+                  <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold text-[13px]">
                     <th className="py-3.5 px-4 w-16 text-center font-semibold">Sl No</th>
                     <th className="py-3.5 px-4 font-semibold">Card Name</th>
                     <th className="py-3.5 px-4 font-semibold">Bill Due Date</th>
@@ -450,7 +450,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                     <th className="py-3.5 px-4 text-right font-semibold">Total</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
+                <tbody className="divide-y divide-[#D8E0EA] text-[14px] text-slate-700 font-normal">
                   {shareData.cardSummaries.map((summary) => {
                     const isSettled = summary.pendingAmount <= 0 && summary.pendingApprovalAmount <= 0;
                     return (
@@ -481,7 +481,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                   })}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-slate-200 bg-slate-50/60 font-semibold text-slate-900">
+                  <tr className="border-t-2 border-[#C1CDDC] bg-slate-50/60 font-semibold text-slate-900">
                     <td className="py-3.5 px-4"></td>
                     <td className="py-3.5 px-4 uppercase tracking-wider text-[13px]">Total</td>
                     <td className="py-3.5 px-4"></td>
@@ -508,9 +508,9 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
             {shareData.cardSummaries.map((cardSummary) => (
               <div
                 key={cardSummary.cardId}
-                className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs"
+                className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs"
               >
-                <div className="p-4 border-b border-slate-200/80 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3">
+                <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <span className="text-[13px] font-medium text-slate-500">Card:</span>
                     <span className="text-[14px] font-semibold text-slate-900">{cardSummary.cardName}</span>
@@ -540,7 +540,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-50/40 border-b border-slate-100 text-slate-500 font-semibold text-[13px]">
+                      <tr className="bg-slate-50/40 border-b border-[#D8E0EA] text-slate-500 font-semibold text-[13px]">
                         <th className="py-3 px-4 w-14 text-center font-semibold">Sl No</th>
                         <th className="py-3 px-4 w-32 font-semibold">Date</th>
                         <th className="py-3 px-4 font-semibold">Transaction</th>
@@ -548,7 +548,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
                         <th className="py-3 px-4 text-right w-40 font-semibold">Amount</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
+                    <tbody className="divide-y divide-[#D8E0EA] text-[14px] text-slate-700 font-normal">
                       {cardSummary.transactions.map((tx, idx) => (
                         <tr key={tx.id} className="hover:bg-slate-50/40">
                           <td className="py-3 px-4 text-center text-slate-400">{idx + 1}</td>

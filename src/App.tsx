@@ -690,7 +690,7 @@ export default function App() {
   if (isRestoringSession) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4 text-slate-600 text-[13px]">
-        <div className="w-6 h-6 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin mb-3" />
+        <div className="w-6 h-6 border-2 border-[#C1CDDC] border-t-slate-900 rounded-full animate-spin mb-3" />
         <span>Restoring your SplitBills session...</span>
       </div>
     );
@@ -824,7 +824,7 @@ export default function App() {
         <main className="flex-1 pb-12">
           {isLoading ? (
             <div className="p-12 text-center text-[13px] font-normal text-slate-500">
-              <div className="w-5 h-5 border-2 border-slate-300 border-t-slate-800 rounded-full animate-spin mx-auto mb-3" />
+              <div className="w-5 h-5 border-2 border-[#C1CDDC] border-t-slate-800 rounded-full animate-spin mx-auto mb-3" />
               <span>Loading live database workspace...</span>
             </div>
           ) : (

@@ -211,9 +211,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const getIntensityClass = (paise: number) => {
     if (paise <= 0 || maxDayPaise <= 0) return 'bg-white hover:bg-slate-50';
     const ratio = paise / maxDayPaise;
-    if (ratio >= 0.75) return 'bg-blue-100/80 hover:bg-blue-100 border-blue-200/90';
-    if (ratio >= 0.4) return 'bg-blue-50/90 hover:bg-blue-100/70 border-blue-200/70';
-    return 'bg-slate-50/90 hover:bg-blue-50/60 border-slate-200/80';
+    if (ratio >= 0.75) return 'bg-blue-100/80 hover:bg-blue-100 border-blue-200';
+    if (ratio >= 0.4) return 'bg-blue-50/90 hover:bg-blue-100/70 border-blue-200';
+    return 'bg-slate-50/90 hover:bg-blue-50/60 border-[#D1DAE6]';
   };
 
   return (
@@ -234,11 +234,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <button
             type="button"
             onClick={handleJumpToday}
-            className="px-3 py-1.5 text-[12px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+            className="px-3 py-1.5 text-[12px] font-medium text-slate-700 bg-white border border-[#B8C5D6] hover:border-[#94A3B8] hover:bg-slate-50 rounded-lg transition-colors"
           >
             This Month
           </button>
-          <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 shadow-2xs">
+          <div className="flex items-center bg-white border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg p-0.5 shadow-2xs transition-colors">
             <button
               type="button"
               onClick={() => handleStepMonth(-1)}
@@ -289,7 +289,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           summary.unassigned > 0 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
         } gap-4`}
       >
-        <div className="bg-white rounded-xl border border-[#E2E8F0] p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-medium text-[#64748B]">Total Usages</span>
             <span className="p-1.5 rounded-lg bg-slate-100 text-[#0F172A]">
@@ -305,7 +305,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-[#E2E8F0] p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-medium text-[#64748B]">
               Admin Spends{ownerPerson ? ` (${ownerPerson.name})` : ''}
@@ -322,7 +322,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-[#E2E8F0] p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-medium text-[#64748B]">Spends from Others</span>
             <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
@@ -356,10 +356,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {/* Monthly Calendar Card (Weekdays Top-to-Bottom Column, Weeks Left-to-Right Columns) */}
-      <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs">
+      <div className="bg-white rounded-xl border border-[#CBD5E1] shadow-xs">
         {/* Column Header: Day | Week 1 | Week 2 | ... */}
         <div
-          className={`grid ${weekGridColsClass} border-b border-slate-200/80 bg-slate-50/70 rounded-t-xl divide-x divide-slate-200/70`}
+          className={`grid ${weekGridColsClass} border-b border-[#C1CDDC] bg-slate-50/90 rounded-t-xl divide-x divide-[#D1DAE6]`}
         >
           <div className="py-2.5 px-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Day
@@ -376,14 +376,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         {/* Rows: SUN -> SAT top to bottom */}
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-[#D1DAE6]">
           {WEEKDAYS.map((wd, weekdayIdx) => (
             <div
               key={wd}
-              className={`grid ${weekGridColsClass} divide-x divide-slate-100`}
+              className={`grid ${weekGridColsClass} divide-x divide-[#D1DAE6]`}
             >
               {/* First Column: Weekday Label */}
-              <div className="bg-slate-50/70 px-2 flex items-center justify-center text-[11px] font-semibold uppercase tracking-wider text-slate-600 select-none">
+              <div className="bg-slate-50/90 px-2 flex items-center justify-center text-[11px] font-semibold uppercase tracking-wider text-slate-600 select-none">
                 {wd}
               </div>
 
@@ -567,7 +567,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         {/* Legend Footer */}
-        <div className="px-4 py-3 border-t border-slate-200/80 bg-slate-50/60 rounded-b-xl flex flex-wrap items-center justify-between gap-3 text-[12px] text-slate-600">
+        <div className="px-4 py-3 border-t border-[#C1CDDC] bg-slate-50/80 rounded-b-xl flex flex-wrap items-center justify-between gap-3 text-[12px] text-slate-600">
           <div className="flex flex-wrap items-center gap-4">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
@@ -591,8 +591,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       {/* Selected Date Transaction Details */}
       {selectedIsoDate && (
-        <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-          <div className="p-4 border-b border-slate-200/80 bg-slate-50/60 flex items-center justify-between gap-3">
+        <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+          <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/80 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-[14px] font-semibold text-slate-900">
                 Transactions on {formatIsoDateDisplay(selectedIsoDate)}
@@ -619,7 +619,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
-                  <tr className="bg-slate-50/40 border-b border-slate-200/80 text-slate-600 font-semibold">
+                  <tr className="bg-slate-50 border-b border-[#C1CDDC] text-slate-600 font-semibold">
                     <th className="py-2.5 px-4">Card</th>
                     <th className="py-2.5 px-4">Description</th>
                     <th className="py-2.5 px-4">Assigned To</th>
@@ -627,7 +627,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <th className="py-2.5 px-4 text-right">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[#D8E0EA]">
                   {selectedDayData.transactions.map((tx) => {
                     const card = cardMap.get(tx.card_id);
                     const cardLabel = card

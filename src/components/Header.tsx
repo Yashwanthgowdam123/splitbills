@@ -88,7 +88,7 @@ export const Header: React.FC<HeaderProps> = ({
   ).sort((a, b) => b.localeCompare(a));
 
   return (
-    <header className="h-16 px-6 lg:px-8 border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-4 sticky top-0 z-10 print:hidden shrink-0">
+    <header className="h-16 px-6 lg:px-8 border-b border-[#C1CDDC] bg-white flex items-center justify-between gap-4 sticky top-0 z-10 print:hidden shrink-0">
       {/* Left: Breadcrumbs & Section Title */}
       <div className="flex items-center gap-2 min-w-0">
         <span className="text-[12px] font-medium text-[#64748B] whitespace-nowrap hidden sm:inline">
@@ -102,7 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Center: Global Billing Month Selector */}
       <div
-        className="flex items-center bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-0.5 shrink-0 focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-100 transition-all"
+        className="flex items-center bg-[#F8FAFC] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg p-0.5 shrink-0 focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-100 transition-all"
         title="Global Billing Month — filters Dashboard, Monthly Records, Bill Sorting, My Share, and Alerts"
       >
         <button
@@ -175,7 +175,7 @@ export const Header: React.FC<HeaderProps> = ({
               ? 'bg-emerald-50/80 text-emerald-700 border-emerald-200/80'
               : isSupabaseConnected && !dbHealthy
               ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-              : 'bg-slate-100/80 text-slate-600 border-slate-200/60'
+              : 'bg-slate-100 text-slate-600 border-[#CBD5E1]'
           }`}
           title={
             isSupabaseConnected && dbHealthy
@@ -205,7 +205,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         <button
           onClick={onLogout}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200/80 transition-colors whitespace-nowrap shrink-0"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-slate-100 text-slate-700 border border-[#B8C5D6] hover:border-[#94A3B8] hover:bg-slate-200/80 transition-colors whitespace-nowrap shrink-0"
           title="Sign out of Admin session"
         >
           <LogOut className="w-3.5 h-3.5 text-slate-500" />

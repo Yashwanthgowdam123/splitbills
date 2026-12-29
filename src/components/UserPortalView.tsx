@@ -495,7 +495,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
   if (!portalSession) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4">
-        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/90 shadow-xl p-7 space-y-6">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-[#CBD5E1] shadow-xl p-7 space-y-6">
           <div className="flex items-center justify-between">
             <img
               src="/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png"
@@ -552,7 +552,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com or +91 98765 43210"
                 required
-                className="w-full px-3 py-2.5 text-[14px] border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
+                className="w-full px-3 py-2.5 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
               />
             </div>
 
@@ -569,7 +569,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                 onChange={(e) => setTempCode(e.target.value.replace(/\D/g, ''))}
                 placeholder="e.g. 482910"
                 required
-                className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB] tabular-nums"
+                className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB] tabular-nums"
               />
             </div>
 
@@ -582,7 +582,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
             </button>
           </form>
 
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[12px]">
+          <div className="pt-3 border-t border-[#D8E0EA] flex items-center justify-between text-[12px]">
             <span className="text-slate-500">Need a fresh OTP?</span>
             <button
               type="button"
@@ -607,7 +607,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
   return (
     <div className="min-h-screen lg:h-screen lg:flex lg:flex-col lg:overflow-hidden bg-slate-50 text-slate-900">
       {/* Portal Top Bar */}
-      <header className="h-16 bg-white border-b border-slate-200/80 px-5 lg:px-6 flex items-center justify-between sticky lg:static top-0 z-10 shrink-0">
+      <header className="h-16 bg-white border-b border-[#C1CDDC] px-5 lg:px-6 flex items-center justify-between sticky lg:static top-0 z-10 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <img
             src="/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png"
@@ -648,7 +648,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
           )}
           <button
             onClick={() => onLogout()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 bg-slate-100 border border-[#B8C5D6] hover:border-[#94A3B8] hover:bg-slate-200 rounded-lg transition-colors"
           >
             <LogOut className="w-4 h-4" />
             <span className="hidden sm:inline">Sign Out</span>
@@ -659,9 +659,9 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
       {/* Two Parallel Blocks: 30% Independently Scrollable Left Panel | 70% Independently Scrollable Right Panel */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden">
         {/* LEFT PANEL (30% - Fixed side panel with independent scrollbar only when screen height requires it) */}
-        <aside className="w-full lg:w-[30%] lg:min-w-[310px] lg:max-w-[440px] lg:shrink-0 lg:h-full lg:overflow-y-auto overscroll-contain bg-slate-50/80 border-b lg:border-b-0 lg:border-r border-slate-200/80 p-3.5 lg:p-4 flex flex-col gap-3">
+        <aside className="w-full lg:w-[30%] lg:min-w-[310px] lg:max-w-[440px] lg:shrink-0 lg:h-full lg:overflow-y-auto overscroll-contain bg-slate-50/80 border-b lg:border-b-0 lg:border-r border-[#C1CDDC] p-3.5 lg:p-4 flex flex-col gap-3">
           {/* 1. Billing Month Selector */}
-          <div className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-xs space-y-2 shrink-0">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-3 shadow-xs space-y-2 shrink-0">
             <div className="flex items-start gap-2">
               <CalendarRange className="w-4 h-4 text-slate-600 mt-0.5 shrink-0" />
               <div className="min-w-0">
@@ -683,7 +683,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                     prev === 'all' ? getCurrentBillingMonth() : shiftBillingMonth(prev, -1)
                   )
                 }
-                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shrink-0"
+                className="p-1.5 rounded-lg border border-[#B8C5D6] hover:border-[#94A3B8] bg-white hover:bg-slate-50 text-slate-700 shrink-0"
                 aria-label="Previous billing month"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
@@ -691,7 +691,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
               <select
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="flex-1 min-w-0 px-2.5 py-1.5 border border-[#E2E8F0] rounded-lg text-[12px] font-medium text-[#0F172A] bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                className="flex-1 min-w-0 px-2.5 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] font-medium text-[#0F172A] bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
               >
                 <option value="all">All Months</option>
                 {availableMonths.map((m) => (
@@ -707,7 +707,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                     prev === 'all' ? getCurrentBillingMonth() : shiftBillingMonth(prev, 1)
                   )
                 }
-                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shrink-0"
+                className="p-1.5 rounded-lg border border-[#B8C5D6] hover:border-[#94A3B8] bg-white hover:bg-slate-50 text-slate-700 shrink-0"
                 aria-label="Next billing month"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -717,13 +717,13 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
 
           {/* 2. Personal KPI Strip (Compact 2x2 Grid) */}
           <div className="grid grid-cols-2 gap-2.5 shrink-0">
-            <div className="bg-white rounded-xl border border-[#E2E8F0] p-3 shadow-xs">
+            <div className="bg-white rounded-xl border border-[#CBD5E1] p-3 shadow-xs">
               <div className="text-[11px] font-medium text-[#64748B] truncate">Pending Payable</div>
               <div className="font-display text-[17px] xl:text-[18px] font-extrabold text-amber-700 mt-0.5 tabular-nums truncate tracking-tight">
                 {shareData ? formatCurrency(shareData.totalPending) : '—'}
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-[#E2E8F0] p-3 shadow-xs">
+            <div className="bg-white rounded-xl border border-[#CBD5E1] p-3 shadow-xs">
               <div className="text-[11px] font-medium text-[#64748B] truncate">
                 Awaiting Approval
               </div>
@@ -731,7 +731,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                 {shareData ? formatCurrency(shareData.totalPendingApproval) : '—'}
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-[#E2E8F0] p-3 shadow-xs">
+            <div className="bg-white rounded-xl border border-[#CBD5E1] p-3 shadow-xs">
               <div className="text-[11px] font-medium text-[#64748B] truncate">
                 Paid &amp; Verified
               </div>
@@ -739,7 +739,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                 {shareData ? formatCurrency(shareData.totalPaid) : '—'}
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-[#E2E8F0] p-3 shadow-xs">
+            <div className="bg-white rounded-xl border border-[#CBD5E1] p-3 shadow-xs">
               <div className="text-[11px] font-medium text-[#64748B] truncate">Total Assigned</div>
               <div className="font-display text-[17px] xl:text-[18px] font-extrabold text-[#0F172A] mt-0.5 tabular-nums truncate tracking-tight">
                 {shareData ? formatCurrency(shareData.grandTotal) : '—'}
@@ -749,11 +749,11 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
 
           {/* 3. Pay via UPI QR & Mark as Paid Panel */}
           {isLoadingData || !shareData ? (
-            <div className="flex-1 min-h-0 bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs flex flex-col items-center justify-center text-center text-[12px] text-slate-500">
+            <div className="flex-1 min-h-0 bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs flex flex-col items-center justify-center text-center text-[12px] text-slate-500">
               Loading payment summary...
             </div>
           ) : shareData.totalPending > 0 ? (
-            <div className="shrink-0 bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs flex flex-col gap-2.5">
+            <div className="shrink-0 bg-white rounded-xl border border-[#CBD5E1] p-3.5 shadow-xs flex flex-col gap-2.5">
               <div className="flex items-center gap-1.5 shrink-0">
                 <QrCode className="w-4 h-4 text-slate-800 shrink-0" />
                 <h2 className="text-[13px] font-semibold text-slate-900 truncate">
@@ -768,7 +768,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
                     selectedPayTarget === 'all'
                       ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                      : 'bg-slate-50 text-slate-700 border-[#E2E8F0] hover:bg-blue-50/60 hover:border-blue-200'
+                      : 'bg-slate-50 text-slate-700 border-[#CBD5E1] hover:bg-blue-50/60 hover:border-blue-200'
                   }`}
                 >
                   Total ({formatCurrency(shareData.totalPending)})
@@ -781,7 +781,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                     className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors truncate max-w-full ${
                       selectedPayTarget === c.cardId
                         ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                        : 'bg-slate-50 text-slate-700 border-[#E2E8F0] hover:bg-blue-50/60 hover:border-blue-200'
+                        : 'bg-slate-50 text-slate-700 border-[#CBD5E1] hover:bg-blue-50/60 hover:border-blue-200'
                     }`}
                     title={`${c.cardName} (${formatCurrency(c.pendingAmount)})`}
                   >
@@ -867,7 +867,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="flex-1 min-h-0 bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs flex flex-col items-center justify-center text-center gap-2">
+            <div className="flex-1 min-h-0 bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs flex flex-col items-center justify-center text-center gap-2">
               {shareData.cardSummaries.length > 0 ? (
                 <>
                   <CheckCircle2 className="w-8 h-8 text-emerald-500" />
@@ -963,7 +963,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
               Loading your personal statement summary...
             </div>
           ) : shareData.cardSummaries.length === 0 && visibleBills.length === 0 ? (
-            <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center space-y-2 shadow-xs">
+            <div className="bg-white rounded-xl border border-[#CBD5E1] p-12 text-center space-y-2 shadow-xs">
               <CalendarRange className="w-10 h-10 text-slate-300 mx-auto" />
               <h3 className="text-[16px] font-semibold text-slate-800">
                 No statements or expenses for {formatBillingMonth(selectedMonth)}
@@ -976,8 +976,8 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
             <>
               {/* Card-Wise Summary Table */}
               {shareData.cardSummaries.length > 0 && (
-                <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-                  <div className="p-4 border-b border-slate-200/80 bg-slate-50/60 flex items-center justify-between">
+                <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+                  <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60 flex items-center justify-between">
                     <h3 className="text-[13px] font-semibold text-slate-900 uppercase tracking-wider">
                       Card-Wise Summary Table
                     </h3>
@@ -986,7 +986,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="bg-slate-50/70 border-b border-slate-200/80 text-slate-600 font-semibold text-[13px]">
+                        <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold text-[13px]">
                           <th className="py-3.5 px-4 w-16 text-center font-semibold">Sl No</th>
                           <th className="py-3.5 px-4 font-semibold">Card Name</th>
                           <th className="py-3.5 px-4 font-semibold">Bill Due Date</th>
@@ -996,7 +996,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                           <th className="py-3.5 px-4 text-right font-semibold">Total</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 text-[14px] text-slate-700 font-normal">
+                      <tbody className="divide-y divide-[#D8E0EA] text-[14px] text-slate-700 font-normal">
                         {shareData.cardSummaries.map((summary) => {
                           const isSettled =
                             summary.pendingAmount <= 0 && summary.pendingApprovalAmount <= 0;
@@ -1046,7 +1046,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                         })}
                       </tbody>
                       <tfoot>
-                        <tr className="border-t-2 border-slate-200 bg-slate-50/60 font-semibold text-slate-900">
+                        <tr className="border-t-2 border-[#C1CDDC] bg-slate-50/60 font-semibold text-slate-900">
                           <td className="py-3.5 px-4"></td>
                           <td className="py-3.5 px-4 uppercase tracking-wider text-[13px]">Total</td>
                           <td className="py-3.5 px-4"></td>
@@ -1071,9 +1071,9 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
               {shareData.cardSummaries.map((cardSummary) => (
                 <div
                   key={cardSummary.cardId}
-                  className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs"
+                  className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs"
                 >
-                  <div className="p-4 border-b border-slate-200/80 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3">
+                  <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="text-[15px] font-semibold text-slate-900">{cardSummary.cardName}</div>
                       <div className="text-[12px] text-slate-500">
@@ -1093,14 +1093,14 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-[13px]">
                       <thead>
-                        <tr className="bg-slate-50/40 border-b border-slate-100 text-slate-500 font-semibold">
+                        <tr className="bg-slate-50/40 border-b border-[#D8E0EA] text-slate-500 font-semibold">
                           <th className="py-2.5 px-4">Date</th>
                           <th className="py-2.5 px-4">Description</th>
                           <th className="py-2.5 px-4">Status</th>
                           <th className="py-2.5 px-4 text-right">Amount</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-[#D8E0EA]">
                         {cardSummary.transactions.map((tx) => (
                           <tr key={tx.id}>
                             <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">{tx.date}</td>
@@ -1136,13 +1136,13 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
 
             {/* Original Statement PDFs (strictly scoped to user's bill_ids in selected month) */}
             {visibleBills.length > 0 && (
-              <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-                <div className="p-4 border-b border-slate-200/80 bg-slate-50/60">
+              <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+                <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60">
                   <h3 className="text-[13px] font-semibold text-slate-900 uppercase tracking-wider">
                     Statement PDFs ({visibleBills.length})
                   </h3>
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-[#D8E0EA]">
                   {visibleBills.map((bill) => (
                     <div
                       key={bill.id}
@@ -1180,8 +1180,8 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
 
             {/* Payment History */}
             {visiblePayments.length > 0 && (
-              <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden shadow-xs">
-                <div className="p-4 border-b border-slate-200/80 bg-slate-50/60">
+              <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
+                <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60">
                   <h3 className="text-[13px] font-semibold text-slate-900 uppercase tracking-wider">
                     Payment History ({visiblePayments.length})
                   </h3>
@@ -1189,7 +1189,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-[13px]">
                     <thead>
-                      <tr className="bg-slate-50/70 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold">
                         <th className="py-2.5 px-4">Date</th>
                         <th className="py-2.5 px-4">Scope</th>
                         <th className="py-2.5 px-4">Billing Month</th>
@@ -1198,7 +1198,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                         <th className="py-2.5 px-4 text-right">Amount</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-[#D8E0EA]">
                       {visiblePayments.map((pay) => (
                         <tr key={pay.id}>
                           <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
@@ -1247,7 +1247,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
       {/* Mark Paid Modal */}
       {isMarkPaidModalOpen && shareData && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl space-y-4">
+          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-md w-full shadow-xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-[16px] font-semibold text-slate-900">Confirm Payment Submission</h3>
               <button
@@ -1287,7 +1287,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                     value={payAmountInput}
                     onChange={(e) => setPayAmountInput(e.target.value)}
                     required
-                    className="w-full pl-8 pr-3 py-2 text-[14px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB] tabular-nums"
+                    className="w-full pl-8 pr-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB] tabular-nums"
                   />
                 </div>
               </div>
@@ -1300,7 +1300,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   value={paymentDateInput}
                   onChange={(e) => setPaymentDateInput(e.target.value)}
                   required
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[13px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div>
@@ -1312,7 +1312,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   value={utrReference}
                   onChange={(e) => setUtrReference(e.target.value)}
                   placeholder="e.g. 429188329104"
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[13px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div>
@@ -1324,7 +1324,7 @@ export const UserPortalView: React.FC<UserPortalViewProps> = ({
                   value={paymentNote}
                   onChange={(e) => setPaymentNote(e.target.value)}
                   placeholder="e.g. Paid via GPay"
-                  className="w-full px-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[13px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">
