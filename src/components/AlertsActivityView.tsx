@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
+  Search,
 } from 'lucide-react';
 import { LoginLog, NotificationLog, PaymentRequest, Person, CreditCard, AppSettings } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
@@ -177,6 +178,14 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
   const [loginPage, setLoginPage] = useState(1);
   const [loginPageSize, setLoginPageSize] = useState<number>(10);
 
+  const [resolvedSearch, setResolvedSearch] = useState('');
+  const [resolvedMemberFilter, setResolvedMemberFilter] = useState('all');
+  const [resolvedDecisionFilter, setResolvedDecisionFilter] = useState<'all' | 'approved' | 'direct_paid' | 'rejected'>('all');
+
+  const [loginSearch, setLoginSearch] = useState('');
+  const [loginRoleFilter, setLoginRoleFilter] = useState('all');
+  const [loginStatusFilter, setLoginStatusFilter] = useState<'all' | 'success' | 'failed'>('all');
+
   useEffect(() => {
     setMonthFilter(selectedMonth || 'all');
     setDirectMonth(selectedMonth || 'all');
@@ -217,16 +226,107 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
     [notificationLogs, channelFilter]
   );
 
+  const resolvedMemberOptions = useMemo(() => {
+    const names = new Set<string>();
+    resolvedRequests.forEach((r) => {
+      if (r.person_name) names.add(r.person_name);
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [resolvedRequests]);
+
+  const filteredResolvedRequests = useMemo(() => {
+    const q = resolvedSearch.trim().toLowerCase();
+    return resolvedRequests.filter((r) => {
+      if (resolvedMemberFilter !== 'all' && r.person_name !== resolvedMemberFilter) return false;
+      if (resolvedDecisionFilter !== 'all' && r.status !== resolvedDecisionFilter) return false;
+      if (q) {
+        const monthLabel = r.statement_month ? formatBillingMonth(r.statement_month).toLowerCase() : '';
+        const haystack = [
+          r.person_name,
+          r.person_email,
+          r.card_name,
+          r.utr_reference,
+          r.rejection_reason,
+          r.note,
+          r.statement_month,
+          monthLabel,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [resolvedRequests, resolvedMemberFilter, resolvedDecisionFilter, resolvedSearch]);
+
+  const hasResolvedFilters =
+    resolvedSearch.trim() !== '' || resolvedMemberFilter !== 'all' || resolvedDecisionFilter !== 'all';
+
+  const clearResolvedFilters = () => {
+    setResolvedSearch('');
+    setResolvedMemberFilter('all');
+    setResolvedDecisionFilter('all');
+    setResolvedPage(1);
+  };
+
+  const loginRoleOptions = useMemo(() => {
+    const roles = new Set<string>();
+    loginLogs.forEach((l) => {
+      if (l.role) roles.add(l.role);
+    });
+    return Array.from(roles).sort((a, b) => a.localeCompare(b));
+  }, [loginLogs]);
+
+  const filteredLoginLogs = useMemo(() => {
+    const q = loginSearch.trim().toLowerCase();
+    return loginLogs.filter((l) => {
+      if (loginRoleFilter !== 'all' && l.role !== loginRoleFilter) return false;
+      if (loginStatusFilter !== 'all' && l.status !== loginStatusFilter) return false;
+      if (q) {
+        const haystack = [
+          l.person_name,
+          l.email,
+          l.method,
+          l.method?.replace(/_/g, ' '),
+          l.ip_address,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [loginLogs, loginRoleFilter, loginStatusFilter, loginSearch]);
+
+  const hasLoginFilters =
+    loginSearch.trim() !== '' || loginRoleFilter !== 'all' || loginStatusFilter !== 'all';
+
+  const clearLoginFilters = () => {
+    setLoginSearch('');
+    setLoginRoleFilter('all');
+    setLoginStatusFilter('all');
+    setLoginPage(1);
+  };
+
   const safePendingPage = Math.min(pendingPage, Math.max(1, Math.ceil(pendingRequests.length / pendingPageSize)));
   const pagedPendingRequests = useMemo(
     () => pendingRequests.slice((safePendingPage - 1) * pendingPageSize, safePendingPage * pendingPageSize),
     [pendingRequests, safePendingPage, pendingPageSize]
   );
 
-  const safeResolvedPage = Math.min(resolvedPage, Math.max(1, Math.ceil(resolvedRequests.length / resolvedPageSize)));
+  const safeResolvedPage = Math.min(
+    resolvedPage,
+    Math.max(1, Math.ceil(filteredResolvedRequests.length / resolvedPageSize))
+  );
   const pagedResolvedRequests = useMemo(
-    () => resolvedRequests.slice((safeResolvedPage - 1) * resolvedPageSize, safeResolvedPage * resolvedPageSize),
-    [resolvedRequests, safeResolvedPage, resolvedPageSize]
+    () =>
+      filteredResolvedRequests.slice(
+        (safeResolvedPage - 1) * resolvedPageSize,
+        safeResolvedPage * resolvedPageSize
+      ),
+    [filteredResolvedRequests, safeResolvedPage, resolvedPageSize]
   );
 
   const safeNotifPage = Math.min(notifPage, Math.max(1, Math.ceil(filteredNotifications.length / notifPageSize)));
@@ -235,10 +335,13 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
     [filteredNotifications, safeNotifPage, notifPageSize]
   );
 
-  const safeLoginPage = Math.min(loginPage, Math.max(1, Math.ceil(loginLogs.length / loginPageSize)));
+  const safeLoginPage = Math.min(
+    loginPage,
+    Math.max(1, Math.ceil(filteredLoginLogs.length / loginPageSize))
+  );
   const pagedLoginLogs = useMemo(
-    () => loginLogs.slice((safeLoginPage - 1) * loginPageSize, safeLoginPage * loginPageSize),
-    [loginLogs, safeLoginPage, loginPageSize]
+    () => filteredLoginLogs.slice((safeLoginPage - 1) * loginPageSize, safeLoginPage * loginPageSize),
+    [filteredLoginLogs, safeLoginPage, loginPageSize]
   );
 
   const unreadNotifs = notificationLogs.filter((n) => n.is_read === false).length;
@@ -593,71 +696,156 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
           {/* Resolved History */}
           {resolvedRequests.length > 0 && (
             <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
-              <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60">
-                <h4 className="text-[14px] font-semibold text-slate-800">
-                  Resolved Payment Requests ({resolvedRequests.length})
-                </h4>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-[13px]">
-                  <thead>
-                    <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold">
-                      <th className="py-3 px-4">Member</th>
-                      <th className="py-3 px-4">Scope</th>
-                      <th className="py-3 px-4">UTR / Note</th>
-                      <th className="py-3 px-4">Decision</th>
-                      <th className="py-3 px-4 text-right">Amount</th>
-                      <th className="py-3 px-4 text-right">Resolved At</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#D8E0EA]">
-                    {pagedResolvedRequests.map((req) => (
-                      <tr key={req.id} className="hover:bg-slate-50/40">
-                        <td className="py-3 px-4 font-medium text-slate-900">{req.person_name}</td>
-                        <td className="py-3 px-4 text-slate-600">
-                          <div>{req.card_name || 'All Cards'}</div>
-                          <div className="text-[11px] text-slate-400">
-                            {req.statement_month ? formatBillingMonth(req.statement_month) : 'Multi-month'}
-                            {req.payment_date ? ` · Paid ${req.payment_date}` : ''}
-                            {req.is_partial ? ' · Partial' : ''}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-slate-500">
-                          {req.utr_reference || req.rejection_reason || req.note || '—'}
-                        </td>
-                        <td className="py-3 px-4">
-                          {req.status === 'approved' || req.status === 'direct_paid' ? (
-                            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              {req.status === 'direct_paid' ? 'Direct Paid' : 'Approved'}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-rose-700">
-                              <XCircle className="w-3.5 h-3.5" /> Rejected
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-right font-semibold text-slate-900 tabular-nums">
-                          {formatCurrency(req.amount)}
-                        </td>
-                        <td className="py-3 px-4 text-right text-slate-400 text-[12px] whitespace-nowrap">
-                          {formatTimestamp(req.resolved_at || req.created_at)}
-                        </td>
-                      </tr>
+              <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/60 flex flex-col gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <h4 className="text-[14px] font-semibold text-slate-800">
+                    Resolved Payment Requests{' '}
+                    <span className="tabular-nums text-slate-500 font-medium">
+                      ({hasResolvedFilters
+                        ? `${filteredResolvedRequests.length} of ${resolvedRequests.length}`
+                        : resolvedRequests.length})
+                    </span>
+                  </h4>
+                  {hasResolvedFilters && (
+                    <button
+                      type="button"
+                      onClick={clearResolvedFilters}
+                      className="inline-flex items-center gap-1 self-start sm:self-auto px-2.5 py-1 rounded-md text-[12px] font-medium text-[#2563EB] bg-blue-50 border border-blue-200 hover:bg-blue-100 transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Clear Filters</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-wrap">
+                  <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={resolvedSearch}
+                      onChange={(e) => {
+                        setResolvedSearch(e.target.value);
+                        setResolvedPage(1);
+                      }}
+                      placeholder="Search member, card, UTR..."
+                      className="w-full pl-8 pr-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] text-slate-900 placeholder:text-slate-400 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                    />
+                  </div>
+
+                  <select
+                    value={resolvedMemberFilter}
+                    onChange={(e) => {
+                      setResolvedMemberFilter(e.target.value);
+                      setResolvedPage(1);
+                    }}
+                    aria-label="Filter resolved requests by member"
+                    className="w-full sm:w-auto px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] cursor-pointer"
+                  >
+                    <option value="all">All Members</option>
+                    {resolvedMemberOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
                     ))}
-                  </tbody>
-                </table>
+                  </select>
+
+                  <select
+                    value={resolvedDecisionFilter}
+                    onChange={(e) => {
+                      setResolvedDecisionFilter(
+                        e.target.value as 'all' | 'approved' | 'direct_paid' | 'rejected'
+                      );
+                      setResolvedPage(1);
+                    }}
+                    aria-label="Filter resolved requests by decision"
+                    className="w-full sm:w-auto px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] cursor-pointer"
+                  >
+                    <option value="all">All Decisions</option>
+                    <option value="approved">Approved</option>
+                    <option value="direct_paid">Direct Paid</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                </div>
               </div>
-              <PaginationBar
-                totalItems={resolvedRequests.length}
-                page={safeResolvedPage}
-                pageSize={resolvedPageSize}
-                onPageChange={setResolvedPage}
-                onPageSizeChange={(size) => {
-                  setResolvedPageSize(size);
-                  setResolvedPage(1);
-                }}
-              />
+
+              {filteredResolvedRequests.length === 0 ? (
+                <div className="p-8 text-center space-y-2">
+                  <p className="text-[13px] text-slate-500">
+                    No resolved payment requests match the selected filters.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={clearResolvedFilters}
+                    className="text-[12px] font-semibold text-[#2563EB] hover:underline"
+                  >
+                    Reset filters
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-[13px]">
+                      <thead>
+                        <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold">
+                          <th className="py-3 px-4">Member</th>
+                          <th className="py-3 px-4">Scope</th>
+                          <th className="py-3 px-4">UTR / Note</th>
+                          <th className="py-3 px-4">Decision</th>
+                          <th className="py-3 px-4 text-right">Amount</th>
+                          <th className="py-3 px-4 text-right">Resolved At</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#D8E0EA]">
+                        {pagedResolvedRequests.map((req) => (
+                          <tr key={req.id} className="hover:bg-slate-50/40">
+                            <td className="py-3 px-4 font-medium text-slate-900">{req.person_name}</td>
+                            <td className="py-3 px-4 text-slate-600">
+                              <div>{req.card_name || 'All Cards'}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {req.statement_month ? formatBillingMonth(req.statement_month) : 'Multi-month'}
+                                {req.payment_date ? ` · Paid ${req.payment_date}` : ''}
+                                {req.is_partial ? ' · Partial' : ''}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-slate-500">
+                              {req.utr_reference || req.rejection_reason || req.note || '—'}
+                            </td>
+                            <td className="py-3 px-4">
+                              {req.status === 'approved' || req.status === 'direct_paid' ? (
+                                <span className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {req.status === 'direct_paid' ? 'Direct Paid' : 'Approved'}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[12px] font-medium text-rose-700">
+                                  <XCircle className="w-3.5 h-3.5" /> Rejected
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right font-semibold text-slate-900 tabular-nums">
+                              {formatCurrency(req.amount)}
+                            </td>
+                            <td className="py-3 px-4 text-right text-slate-400 text-[12px] whitespace-nowrap">
+                              {formatTimestamp(req.resolved_at || req.created_at)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <PaginationBar
+                    totalItems={filteredResolvedRequests.length}
+                    page={safeResolvedPage}
+                    pageSize={resolvedPageSize}
+                    onPageChange={setResolvedPage}
+                    onPageSizeChange={(size) => {
+                      setResolvedPageSize(size);
+                      setResolvedPage(1);
+                    }}
+                  />
+                </>
+              )}
             </div>
           )}
         </div>
@@ -908,66 +1096,149 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
       {/* TAB 3: LOGIN HISTORY */}
       {subTab === 'logins' && (
         <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
-          <div className="p-5 border-b border-[#C1CDDC]">
-            <h3 className="text-[16px] font-semibold text-slate-900">Admin & Member Login History</h3>
-            <p className="text-[12px] text-slate-500 mt-0.5">
-              Audit trail of successful and failed logins across Admin unlock and Member Email+Code Portal sessions.
-            </p>
+          <div className="p-5 border-b border-[#C1CDDC] flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+              <div>
+                <h3 className="text-[16px] font-semibold text-slate-900">
+                  Admin & Member Login History{' '}
+                  {hasLoginFilters && (
+                    <span className="text-[13px] font-medium text-slate-500 tabular-nums">
+                      ({filteredLoginLogs.length} of {loginLogs.length})
+                    </span>
+                  )}
+                </h3>
+                <p className="text-[12px] text-slate-500 mt-0.5">
+                  Audit trail of successful and failed logins across Admin unlock and Member Email+Code Portal sessions.
+                </p>
+              </div>
+              {hasLoginFilters && (
+                <button
+                  type="button"
+                  onClick={clearLoginFilters}
+                  className="inline-flex items-center gap-1 self-start sm:self-auto px-2.5 py-1 rounded-md text-[12px] font-medium text-[#2563EB] bg-blue-50 border border-blue-200 hover:bg-blue-100 transition-colors shrink-0"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Clear Filters</span>
+                </button>
+              )}
+            </div>
+
+            {loginLogs.length > 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-wrap">
+                <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={loginSearch}
+                    onChange={(e) => {
+                      setLoginSearch(e.target.value);
+                      setLoginPage(1);
+                    }}
+                    placeholder="Search user, email, method, IP..."
+                    className="w-full pl-8 pr-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] text-slate-900 placeholder:text-slate-400 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  />
+                </div>
+
+                <select
+                  value={loginRoleFilter}
+                  onChange={(e) => {
+                    setLoginRoleFilter(e.target.value);
+                    setLoginPage(1);
+                  }}
+                  aria-label="Filter login history by role"
+                  className="w-full sm:w-auto px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] capitalize cursor-pointer"
+                >
+                  <option value="all">All Roles</option>
+                  {loginRoleOptions.map((role) => (
+                    <option key={role} value={role} className="capitalize">
+                      {role.charAt(0).toUpperCase() + role.slice(1)}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={loginStatusFilter}
+                  onChange={(e) => {
+                    setLoginStatusFilter(e.target.value as 'all' | 'success' | 'failed');
+                    setLoginPage(1);
+                  }}
+                  aria-label="Filter login history by status"
+                  className="w-full sm:w-auto px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] cursor-pointer"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="success">Success</option>
+                  <option value="failed">Failed</option>
+                </select>
+              </div>
+            )}
           </div>
 
           {loginLogs.length === 0 ? (
             <div className="p-10 text-center text-[13px] text-slate-500">
               No login events recorded yet.
             </div>
+          ) : filteredLoginLogs.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <p className="text-[13px] text-slate-500">
+                No login events match the selected filters.
+              </p>
+              <button
+                type="button"
+                onClick={clearLoginFilters}
+                className="text-[12px] font-semibold text-[#2563EB] hover:underline"
+              >
+                Reset filters
+              </button>
+            </div>
           ) : (
             <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-[13px]">
-                <thead>
-                  <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold">
-                    <th className="py-3 px-4">User</th>
-                    <th className="py-3 px-4">Role</th>
-                    <th className="py-3 px-4">Method</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">IP Address</th>
-                    <th className="py-3 px-4 text-right">Time</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#D8E0EA]">
-                  {pagedLoginLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/40">
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-900">{log.person_name}</div>
-                        <div className="text-[11px] text-slate-500">{log.email}</div>
-                      </td>
-                      <td className="py-3 px-4 capitalize text-slate-700">{log.role}</td>
-                      <td className="py-3 px-4 text-slate-600">{log.method.replace(/_/g, ' ')}</td>
-                      <td className="py-3 px-4">
-                        {log.status === 'success' ? (
-                          <span className="text-[12px] font-medium text-emerald-700">Success</span>
-                        ) : (
-                          <span className="text-[12px] font-medium text-rose-700">Failed</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 text-[12px]">{log.ip_address || '—'}</td>
-                      <td className="py-3 px-4 text-right text-slate-400 text-[12px] whitespace-nowrap">
-                        {formatTimestamp(log.created_at)}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[13px]">
+                  <thead>
+                    <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold">
+                      <th className="py-3 px-4">User</th>
+                      <th className="py-3 px-4">Role</th>
+                      <th className="py-3 px-4">Method</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">IP Address</th>
+                      <th className="py-3 px-4 text-right">Time</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <PaginationBar
-              totalItems={loginLogs.length}
-              page={safeLoginPage}
-              pageSize={loginPageSize}
-              onPageChange={setLoginPage}
-              onPageSizeChange={(size) => {
-                setLoginPageSize(size);
-                setLoginPage(1);
-              }}
-            />
+                  </thead>
+                  <tbody className="divide-y divide-[#D8E0EA]">
+                    {pagedLoginLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50/40">
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-900">{log.person_name}</div>
+                          <div className="text-[11px] text-slate-500">{log.email}</div>
+                        </td>
+                        <td className="py-3 px-4 capitalize text-slate-700">{log.role}</td>
+                        <td className="py-3 px-4 text-slate-600">{log.method.replace(/_/g, ' ')}</td>
+                        <td className="py-3 px-4">
+                          {log.status === 'success' ? (
+                            <span className="text-[12px] font-medium text-emerald-700">Success</span>
+                          ) : (
+                            <span className="text-[12px] font-medium text-rose-700">Failed</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 text-[12px]">{log.ip_address || '—'}</td>
+                        <td className="py-3 px-4 text-right text-slate-400 text-[12px] whitespace-nowrap">
+                          {formatTimestamp(log.created_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                totalItems={filteredLoginLogs.length}
+                page={safeLoginPage}
+                pageSize={loginPageSize}
+                onPageChange={setLoginPage}
+                onPageSizeChange={(size) => {
+                  setLoginPageSize(size);
+                  setLoginPage(1);
+                }}
+              />
             </>
           )}
         </div>
