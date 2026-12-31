@@ -612,7 +612,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   };
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-8">
+    <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-8">
       {/* Save Notification Banner */}
       {saveStatus && (
         <div className="p-3 bg-emerald-50 border border-emerald-200/80 rounded-lg flex items-center justify-between text-emerald-800 text-[13px] shadow-xs">
@@ -880,7 +880,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               </select>
             </div>
 
-            <div className="ml-auto text-[13px] font-semibold text-slate-900 bg-slate-50 px-3.5 py-1.5 rounded-lg border border-[#CBD5E1]">
+            <div className="ml-auto text-[13px] font-semibold text-slate-900 bg-slate-50 px-3.5 py-1.5 rounded-lg border border-[#CBD5E1] whitespace-nowrap shrink-0 tabular-nums">
               Total: {formatCurrency(totalFilteredAmount)}
             </div>
           </div>
@@ -907,101 +907,127 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[900px] table-fixed text-left border-collapse">
+              <colgroup>
+                <col className="w-[48px]" />
+                <col className="w-[100px]" />
+                <col className="w-[168px]" />
+                <col />
+                <col className="w-[186px]" />
+                <col className="w-[196px]" />
+                <col className="w-[48px]" />
+              </colgroup>
               <thead>
                 <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold text-[13px] select-none">
-                  <th className="py-3.5 px-4 w-12 text-center font-semibold">Sl No</th>
+                  <th className="py-3 px-2.5 text-center font-semibold whitespace-nowrap">
+                    Sl No
+                  </th>
                   <th
                     onClick={() => toggleSort('date')}
-                    className="py-3.5 px-4 cursor-pointer hover:text-slate-900 transition-colors font-semibold"
+                    className="py-3 px-3 cursor-pointer hover:text-slate-900 transition-colors font-semibold whitespace-nowrap"
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <span>Date</span>
-                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                      <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
                     </div>
                   </th>
                   <th
                     onClick={() => toggleSort('card')}
-                    className="py-3.5 px-4 cursor-pointer hover:text-slate-900 transition-colors font-semibold"
+                    className="py-3 px-3 cursor-pointer hover:text-slate-900 transition-colors font-semibold whitespace-nowrap"
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <span>Card Name</span>
-                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                      <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
                     </div>
                   </th>
-                  <th className="py-3.5 px-4 font-semibold">Transaction Details</th>
+                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">
+                    Transaction Details
+                  </th>
                   <th
                     onClick={() => toggleSort('amount')}
-                    className="py-3.5 px-4 text-right cursor-pointer hover:text-slate-900 transition-colors font-semibold"
+                    className="py-3 px-3 text-right cursor-pointer hover:text-slate-900 transition-colors font-semibold whitespace-nowrap"
                   >
-                    <div className="flex items-center justify-end gap-1.5">
+                    <div className="flex items-center justify-end gap-1">
                       <span>Amount (Debit / DR)</span>
-                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                      <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
                     </div>
                   </th>
                   <th
                     onClick={() => toggleSort('person')}
-                    className="py-3.5 px-4 w-52 cursor-pointer hover:text-slate-900 transition-colors font-semibold"
+                    className="py-3 px-3 cursor-pointer hover:text-slate-900 transition-colors font-semibold whitespace-nowrap"
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <span>Cost To</span>
-                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                      <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
                     </div>
                   </th>
-                  <th className="py-3.5 px-4 w-12 text-right"></th>
+                  <th className="py-3 px-2 text-center whitespace-nowrap"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#D8E0EA] text-[14px] text-slate-700 font-normal">
+              <tbody className="divide-y divide-[#D8E0EA] text-[13px] text-slate-700 font-normal">
                 {processedTransactions.map((tx, idx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3.5 px-4 text-center text-slate-400 font-normal">
+                    <td className="py-3 px-2.5 text-center text-slate-400 font-normal whitespace-nowrap align-middle tabular-nums">
                       {idx + 1}
                     </td>
-                    <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap font-normal">
+                    <td className="py-3 px-3 text-slate-600 whitespace-nowrap font-normal align-middle tabular-nums">
                       {tx.date}
                     </td>
-                    <td className="py-3.5 px-4 font-medium text-slate-900 whitespace-nowrap">
+                    <td
+                      className="py-3 px-3 font-medium text-slate-900 truncate align-middle"
+                      title={tx.card_name}
+                    >
                       {tx.card_name}
                     </td>
-                    <td className="py-3.5 px-4 text-slate-800 font-normal max-w-md truncate" title={tx.description}>
+                    <td
+                      className="py-3 px-3.5 text-slate-800 font-normal truncate align-middle"
+                      title={tx.description}
+                    >
                       {tx.description}
                     </td>
-                    <td className="py-3.5 px-4 text-right font-medium text-slate-900 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right font-semibold text-slate-900 whitespace-nowrap align-middle tabular-nums">
                       {formatCurrency(tx.amount)}
                     </td>
-                    <td className="py-3.5 px-4">
-                      <select
-                        value={tx.cost_to_person_id || ''}
-                        onChange={(e) => handleAssignmentChange(tx.id, e.target.value)}
-                        className={`w-full py-1.5 px-2.5 border rounded-lg text-[13px] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition-colors ${
-                          tx.cost_to_person_id
-                            ? 'bg-white border-[#CBD5E1] font-medium text-slate-900'
-                            : 'bg-amber-50/50 border-amber-200 text-amber-800 font-medium'
-                        }`}
-                      >
-                        <option value="">— Unassigned —</option>
-                        {people.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
+                    <td className="py-3 px-3 align-middle">
+                      <div className="relative w-full">
+                        <select
+                          value={tx.cost_to_person_id || ''}
+                          onChange={(e) => handleAssignmentChange(tx.id, e.target.value)}
+                          className={`w-full appearance-none truncate py-1.5 pl-2.5 pr-7 border rounded-lg text-[13px] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition-colors cursor-pointer ${
+                            tx.cost_to_person_id
+                              ? 'bg-white border-[#B8C5D6] hover:border-[#94A3B8] font-medium text-slate-900'
+                              : 'bg-amber-50/60 border-amber-300 text-amber-800 font-medium'
+                          }`}
+                        >
+                          <option value="">— Unassigned —</option>
+                          {people.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 ${
+                            tx.cost_to_person_id ? 'text-slate-500' : 'text-amber-700'
+                          }`}
+                        />
+                      </div>
                       {tx.cost_to_person_id && tx.payment_status && tx.payment_status !== 'pending' && (
-                        <div className="mt-1 text-[11px] font-medium">
+                        <div className="mt-1 pl-0.5 text-[11px] font-semibold leading-none">
                           {tx.payment_status === 'paid' ? (
                             <span className="text-emerald-700">Paid</span>
                           ) : tx.payment_status === 'pending_approval' ? (
-                            <span className="text-amber-700">Awaiting Approval</span>
+                            <span className="text-[#2563EB]">Awaiting Approval</span>
                           ) : (
                             <span className="text-rose-700">Rejected</span>
                           )}
                         </div>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 text-right">
+                    <td className="py-3 px-2 text-center align-middle whitespace-nowrap">
                       <button
                         onClick={() => onDeleteTransaction(tx.id)}
-                        className="p-1.5 text-slate-300 hover:text-rose-600 rounded-md transition-colors"
+                        className="inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
                         title="Delete transaction"
                       >
                         <Trash2 className="w-4 h-4" />
