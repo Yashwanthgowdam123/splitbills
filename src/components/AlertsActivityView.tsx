@@ -11,6 +11,8 @@ import {
   RefreshCw,
   MessageSquare,
   ShieldCheck,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { LoginLog, NotificationLog, PaymentRequest, Person, CreditCard, AppSettings } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
@@ -39,6 +41,107 @@ interface AlertsActivityViewProps {
 
 type ActivitySubTab = 'approvals' | 'notifications' | 'logins';
 
+const PAGE_SIZE_OPTIONS = [10, 15, 20, 30, 50] as const;
+
+interface PaginationBarProps {
+  totalItems: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+}
+
+const getPageWindow = (current: number, total: number): (number | 'ellipsis')[] => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  if (current <= 4) return [1, 2, 3, 4, 5, 'ellipsis', total];
+  if (current >= total - 3) return [1, 'ellipsis', total - 4, total - 3, total - 2, total - 1, total];
+  return [1, 'ellipsis', current - 1, current, current + 1, 'ellipsis', total];
+};
+
+const PaginationBar: React.FC<PaginationBarProps> = ({
+  totalItems,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+}) => {
+  if (totalItems === 0) return null;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const startIdx = (safePage - 1) * pageSize + 1;
+  const endIdx = Math.min(totalItems, safePage * pageSize);
+  const pages = getPageWindow(safePage, totalPages);
+
+  return (
+    <div className="px-4 py-3 border-t border-[#C1CDDC] bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-slate-600">
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className="tabular-nums">
+          Showing <strong className="font-semibold text-slate-900">{startIdx}</strong>–
+          <strong className="font-semibold text-slate-900">{endIdx}</strong> of{' '}
+          <strong className="font-semibold text-slate-900">{totalItems}</strong>
+        </span>
+        <label className="inline-flex items-center gap-1.5 text-slate-600">
+          <span>Per page:</span>
+          <select
+            value={pageSize}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            className="px-2 py-1 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-md text-[12px] font-medium text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] tabular-nums cursor-pointer"
+          >
+            {PAGE_SIZE_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex items-center gap-1 flex-wrap">
+        <button
+          type="button"
+          onClick={() => onPageChange(safePage - 1)}
+          disabled={safePage <= 1}
+          aria-label="Previous page"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#B8C5D6] bg-white text-slate-700 hover:border-[#94A3B8] hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+        </button>
+
+        {pages.map((item, idx) =>
+          item === 'ellipsis' ? (
+            <span key={`e-${idx}`} className="px-1.5 text-slate-400 select-none">
+              …
+            </span>
+          ) : (
+            <button
+              key={item}
+              type="button"
+              onClick={() => onPageChange(item)}
+              className={`min-w-[28px] h-7 px-2 rounded-md text-[12px] font-semibold tabular-nums transition-colors ${
+                item === safePage
+                  ? 'bg-[#2563EB] text-white border border-[#2563EB] shadow-xs'
+                  : 'bg-white text-slate-700 border border-[#CBD5E1] hover:border-[#94A3B8] hover:bg-slate-50'
+              }`}
+            >
+              {item}
+            </button>
+          )
+        )}
+
+        <button
+          type="button"
+          onClick={() => onPageChange(safePage + 1)}
+          disabled={safePage >= totalPages}
+          aria-label="Next page"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#B8C5D6] bg-white text-slate-700 hover:border-[#94A3B8] hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
   paymentRequests,
   loginLogs,
@@ -65,9 +168,20 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [channelFilter, setChannelFilter] = useState<'all' | 'email' | 'whatsapp'>('all');
 
+  const [pendingPage, setPendingPage] = useState(1);
+  const [pendingPageSize, setPendingPageSize] = useState<number>(10);
+  const [resolvedPage, setResolvedPage] = useState(1);
+  const [resolvedPageSize, setResolvedPageSize] = useState<number>(10);
+  const [notifPage, setNotifPage] = useState(1);
+  const [notifPageSize, setNotifPageSize] = useState<number>(10);
+  const [loginPage, setLoginPage] = useState(1);
+  const [loginPageSize, setLoginPageSize] = useState<number>(10);
+
   useEffect(() => {
     setMonthFilter(selectedMonth || 'all');
     setDirectMonth(selectedMonth || 'all');
+    setPendingPage(1);
+    setResolvedPage(1);
   }, [selectedMonth]);
 
   const monthOptions = useMemo(() => {
@@ -85,8 +199,48 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
     );
   }, [paymentRequests, monthFilter]);
 
-  const pendingRequests = filteredRequests.filter((r) => r.status === 'pending_approval');
-  const resolvedRequests = filteredRequests.filter((r) => r.status !== 'pending_approval');
+  const pendingRequests = useMemo(
+    () => filteredRequests.filter((r) => r.status === 'pending_approval'),
+    [filteredRequests]
+  );
+  const resolvedRequests = useMemo(
+    () => filteredRequests.filter((r) => r.status !== 'pending_approval'),
+    [filteredRequests]
+  );
+  const filteredNotifications = useMemo(
+    () =>
+      notificationLogs.filter((n) => {
+        if (channelFilter === 'whatsapp') return n.channel === 'whatsapp';
+        if (channelFilter === 'email') return n.channel !== 'whatsapp';
+        return true;
+      }),
+    [notificationLogs, channelFilter]
+  );
+
+  const safePendingPage = Math.min(pendingPage, Math.max(1, Math.ceil(pendingRequests.length / pendingPageSize)));
+  const pagedPendingRequests = useMemo(
+    () => pendingRequests.slice((safePendingPage - 1) * pendingPageSize, safePendingPage * pendingPageSize),
+    [pendingRequests, safePendingPage, pendingPageSize]
+  );
+
+  const safeResolvedPage = Math.min(resolvedPage, Math.max(1, Math.ceil(resolvedRequests.length / resolvedPageSize)));
+  const pagedResolvedRequests = useMemo(
+    () => resolvedRequests.slice((safeResolvedPage - 1) * resolvedPageSize, safeResolvedPage * resolvedPageSize),
+    [resolvedRequests, safeResolvedPage, resolvedPageSize]
+  );
+
+  const safeNotifPage = Math.min(notifPage, Math.max(1, Math.ceil(filteredNotifications.length / notifPageSize)));
+  const pagedNotifications = useMemo(
+    () => filteredNotifications.slice((safeNotifPage - 1) * notifPageSize, safeNotifPage * notifPageSize),
+    [filteredNotifications, safeNotifPage, notifPageSize]
+  );
+
+  const safeLoginPage = Math.min(loginPage, Math.max(1, Math.ceil(loginLogs.length / loginPageSize)));
+  const pagedLoginLogs = useMemo(
+    () => loginLogs.slice((safeLoginPage - 1) * loginPageSize, safeLoginPage * loginPageSize),
+    [loginLogs, safeLoginPage, loginPageSize]
+  );
+
   const unreadNotifs = notificationLogs.filter((n) => n.is_read === false).length;
 
   const handleRefresh = async () => {
@@ -312,7 +466,11 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               </div>
               <select
                 value={monthFilter}
-                onChange={(e) => setMonthFilter(e.target.value)}
+                onChange={(e) => {
+                  setMonthFilter(e.target.value);
+                  setPendingPage(1);
+                  setResolvedPage(1);
+                }}
                 className="px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[12px] font-medium text-slate-700 bg-white focus:outline-none focus:ring-1 focus:ring-[#2563EB] focus:border-[#2563EB] shrink-0"
               >
                 <option value="all">All Billing Months</option>
@@ -333,8 +491,9 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 </p>
               </div>
             ) : (
+              <>
               <div className="divide-y divide-[#D8E0EA]">
-                {pendingRequests.map((req) => (
+                {pagedPendingRequests.map((req) => (
                   <div
                     key={req.id}
                     className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/60"
@@ -417,6 +576,17 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                   </div>
                 ))}
               </div>
+              <PaginationBar
+                totalItems={pendingRequests.length}
+                page={safePendingPage}
+                pageSize={pendingPageSize}
+                onPageChange={setPendingPage}
+                onPageSizeChange={(size) => {
+                  setPendingPageSize(size);
+                  setPendingPage(1);
+                }}
+              />
+              </>
             )}
           </div>
 
@@ -441,7 +611,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#D8E0EA]">
-                    {resolvedRequests.map((req) => (
+                    {pagedResolvedRequests.map((req) => (
                       <tr key={req.id} className="hover:bg-slate-50/40">
                         <td className="py-3 px-4 font-medium text-slate-900">{req.person_name}</td>
                         <td className="py-3 px-4 text-slate-600">
@@ -478,6 +648,16 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                totalItems={resolvedRequests.length}
+                page={safeResolvedPage}
+                pageSize={resolvedPageSize}
+                onPageChange={setResolvedPage}
+                onPageSizeChange={(size) => {
+                  setResolvedPageSize(size);
+                  setResolvedPage(1);
+                }}
+              />
             </div>
           )}
         </div>
@@ -575,7 +755,10 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <div className="inline-flex rounded-lg border border-[#CBD5E1] p-0.5 bg-slate-50 text-[12px]">
                   <button
-                    onClick={() => setChannelFilter('all')}
+                    onClick={() => {
+                      setChannelFilter('all');
+                      setNotifPage(1);
+                    }}
                     className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
                       channelFilter === 'all'
                         ? 'bg-white text-slate-900 shadow-xs'
@@ -585,7 +768,10 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                     All ({notificationLogs.length})
                   </button>
                   <button
-                    onClick={() => setChannelFilter('email')}
+                    onClick={() => {
+                      setChannelFilter('email');
+                      setNotifPage(1);
+                    }}
                     className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
                       channelFilter === 'email'
                         ? 'bg-white text-slate-900 shadow-xs'
@@ -595,7 +781,10 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                     Email ({notificationLogs.filter((n) => n.channel !== 'whatsapp').length})
                   </button>
                   <button
-                    onClick={() => setChannelFilter('whatsapp')}
+                    onClick={() => {
+                      setChannelFilter('whatsapp');
+                      setNotifPage(1);
+                    }}
                     className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
                       channelFilter === 'whatsapp'
                         ? 'bg-white text-slate-900 shadow-xs'
@@ -617,24 +806,14 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               </div>
             </div>
 
-            {(() => {
-              const displayed = notificationLogs.filter((n) => {
-                if (channelFilter === 'whatsapp') return n.channel === 'whatsapp';
-                if (channelFilter === 'email') return n.channel !== 'whatsapp';
-                return true;
-              });
-
-              if (displayed.length === 0) {
-                return (
-                  <div className="p-10 text-center text-[13px] text-slate-500">
-                    No notifications match this channel filter.
-                  </div>
-                );
-              }
-
-              return (
+            {filteredNotifications.length === 0 ? (
+              <div className="p-10 text-center text-[13px] text-slate-500">
+                No notifications match this channel filter.
+              </div>
+            ) : (
+              <>
                 <div className="divide-y divide-[#D8E0EA]">
-                  {displayed.map((log) => {
+                  {pagedNotifications.map((log) => {
                     const isWa = log.channel === 'whatsapp';
                     return (
                       <div
@@ -710,8 +889,18 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                     );
                   })}
                 </div>
-              );
-            })()}
+                <PaginationBar
+                  totalItems={filteredNotifications.length}
+                  page={safeNotifPage}
+                  pageSize={notifPageSize}
+                  onPageChange={setNotifPage}
+                  onPageSizeChange={(size) => {
+                    setNotifPageSize(size);
+                    setNotifPage(1);
+                  }}
+                />
+              </>
+            )}
           </div>
         </div>
       )}
@@ -731,6 +920,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
               No login events recorded yet.
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
@@ -744,7 +934,7 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#D8E0EA]">
-                  {loginLogs.map((log) => (
+                  {pagedLoginLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50/40">
                       <td className="py-3 px-4">
                         <div className="font-medium text-slate-900">{log.person_name}</div>
@@ -768,6 +958,17 @@ export const AlertsActivityView: React.FC<AlertsActivityViewProps> = ({
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              totalItems={loginLogs.length}
+              page={safeLoginPage}
+              pageSize={loginPageSize}
+              onPageChange={setLoginPage}
+              onPageSizeChange={(size) => {
+                setLoginPageSize(size);
+                setLoginPage(1);
+              }}
+            />
+            </>
           )}
         </div>
       )}
