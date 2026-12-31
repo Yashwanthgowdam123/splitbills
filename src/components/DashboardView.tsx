@@ -186,7 +186,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const hasRecords = summary.statementCount > 0 || summary.transactionCount > 0;
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -290,7 +290,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <IndianRupee className="w-3.5 h-3.5 text-[#3B82F6]" />
               <span>Total Billing · {selectedMonth === 'all' ? 'All Months' : formatBillingMonth(selectedMonth)}</span>
             </div>
-            <div className="font-display text-[34px] sm:text-[38px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums leading-tight mt-1.5">
+            <div className="font-display text-[28px] sm:text-[34px] lg:text-[38px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums leading-tight mt-1.5 break-words">
               {formatCurrency(summary.totalBilling)}
             </div>
             <div className="text-[12px] text-slate-300 mt-1">
@@ -300,35 +300,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 lg:gap-6 shrink-0">
-            <div className="bg-white/5 border border-white/10 rounded-xl px-4 py-3">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2.5 sm:gap-4 lg:gap-6 shrink-0">
+            <div className="bg-white/5 border border-white/10 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3">
               <div className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#60A5FA]" />
                 <span>Statements</span>
               </div>
-              <div className="font-display text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
+              <div className="font-display text-[22px] sm:text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
                 {summary.statementCount}
               </div>
               <div className="text-[11px] text-slate-400 mt-1">Uploaded PDFs</div>
             </div>
 
-            <div className="bg-white/5 border border-white/10 rounded-xl px-4 py-3">
+            <div className="bg-white/5 border border-white/10 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3">
               <div className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
                 <CardIcon className="w-3.5 h-3.5 text-[#60A5FA]" />
                 <span>Cards Billed</span>
               </div>
-              <div className="font-display text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
+              <div className="font-display text-[22px] sm:text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
                 {summary.cardsBilledCount}
               </div>
               <div className="text-[11px] text-slate-400 mt-1">Of {cards.length} cards</div>
             </div>
 
-            <div className="bg-white/5 border border-white/10 rounded-xl px-4 py-3">
+            <div className="bg-white/5 border border-white/10 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3">
               <div className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-[#60A5FA]" />
                 <span>Transactions</span>
               </div>
-              <div className="font-display text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
+              <div className="font-display text-[22px] sm:text-[24px] font-extrabold text-white mt-1 tabular-nums leading-none">
                 {summary.transactionCount}
               </div>
               <div className="text-[11px] text-slate-400 mt-1">Ledger rows</div>
@@ -338,7 +338,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Single Blue Scale Settlement Progress */}
         <div className="pt-4 border-t border-white/10 space-y-2">
-          <div className="flex items-center justify-between text-[12px]">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px]">
             <span className="text-slate-300 font-medium inline-flex items-center gap-1.5">
               <Percent className="w-3.5 h-3.5 text-[#3B82F6]" />
               Receivable Settlement Progress

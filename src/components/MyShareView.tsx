@@ -178,9 +178,9 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
   };
 
   return (
-    <div className="p-8 max-w-5xl mx-auto space-y-8">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-5 sm:space-y-8">
       {/* Top Section: Header & Person Selector */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="bg-white rounded-xl border border-[#CBD5E1] p-4 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
         <div>
           <h2 className="ds-page-title">
             My Share · {activeMonthFilter ? formatBillingMonth(activeMonthFilter) : 'All Months'}
@@ -190,7 +190,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full md:w-auto">
           <label htmlFor="person-select" className="text-[13px] font-medium text-slate-700 whitespace-nowrap">
             Select Person:
           </label>
@@ -198,7 +198,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
             id="person-select"
             value={selectedPersonId}
             onChange={(e) => setSelectedPersonId(e.target.value)}
-            className="px-3.5 py-2 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-medium text-[#0F172A] bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] min-w-[200px]"
+            className="w-full sm:w-auto sm:min-w-[200px] px-3.5 py-2 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-medium text-[#0F172A] bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
           >
             {people.length === 0 && <option value="">No people registered</option>}
             {people.map((p) => (

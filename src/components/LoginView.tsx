@@ -332,7 +332,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md bg-white rounded-xl border border-[#CBD5E1] shadow-lg overflow-hidden">
         {/* Brand Header */}
-        <div className="px-7 pt-7 pb-5 border-b border-[#D8E0EA] flex items-center justify-between">
+        <div className="px-5 sm:px-7 pt-6 sm:pt-7 pb-4 sm:pb-5 border-b border-[#D8E0EA] flex items-center justify-between">
           <img
             src="/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png"
             alt="SplitBills Logo"
@@ -349,7 +349,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         )}
 
         {/* Role Switcher */}
-        <div className="px-7 pt-5">
+        <div className="px-5 sm:px-7 pt-4 sm:pt-5">
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
             <button
               type="button"
@@ -382,7 +382,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             TAB 1: ADMIN LOGIN (EMAIL ID + EMAIL OTP + MFA)
         ===================================================== */}
         {roleTab === 'admin' && (
-          <div className="p-7 pt-5 space-y-5">
+          <div className="p-5 sm:p-7 pt-4 sm:pt-5 space-y-5">
             <div>
               <h1 className="font-display text-[21px] font-extrabold text-[#0F172A] tracking-tight">
                 {adminStatus?.needsSetup && adminStep === 'email'
@@ -634,7 +634,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             TAB 2: MEMBER LOGIN (EMAIL OR MOBILE + PROFILE EMAIL OTP)
         ===================================================== */}
         {roleTab === 'member' && (
-          <div className="p-7 pt-5 space-y-5">
+          <div className="p-5 sm:p-7 pt-4 sm:pt-5 space-y-5">
             <div>
               <h1 className="font-display text-[21px] font-extrabold text-[#0F172A] tracking-tight">
                 Member Statement Portal

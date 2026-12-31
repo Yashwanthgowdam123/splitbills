@@ -75,7 +75,7 @@ export const InstructionsModal: React.FC<InstructionsModalProps> = ({ isOpen, on
         </div>
 
         {/* Key Tips */}
-        <div className="grid grid-cols-2 gap-3 text-[12px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
           <div className="p-3 bg-slate-50 rounded-lg border border-[#CBD5E1] space-y-1">
             <div className="font-semibold text-slate-800 flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />

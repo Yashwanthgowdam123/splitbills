@@ -98,6 +98,17 @@ export default function App() {
     const saved = sessionStorage.getItem('splitbills_active_tab') as ActiveTab | null;
     return saved && VALID_TABS.includes(saved) ? saved : 'dashboard';
   });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Close mobile drawer on Escape
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   const setActiveTab = useCallback((tab: ActiveTab) => {
     setActiveTabState(tab);
@@ -752,24 +763,29 @@ export default function App() {
     dbErrors.some((e) => /ENOTFOUND|Cannot reach Supabase/i.test(e));
 
   // =========================================================
-  // ROUTE 3: ADMIN WORKSPACE (UN-SCROLLABLE LEFT SIDEBAR)
+  // ROUTE 3: ADMIN WORKSPACE (FIXED SIDEBAR ON DESKTOP, DRAWER ON MOBILE/TABLET)
   // =========================================================
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900 font-sans antialiased">
-      {/* Fixed Left Sidebar (Un-scrollable) */}
+    <div className="flex h-dvh overflow-hidden bg-slate-50 text-slate-900 font-sans antialiased">
+      {/* Fixed Left Sidebar on Desktop, Slide-Out Drawer on Mobile/Tablet */}
       <Sidebar
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          setMobileMenuOpen(false);
+        }}
         cardsCount={cards.length}
         peopleCount={people.length}
         transactionsCount={transactions.length}
         pendingAlertsCount={pendingAlertsCount}
         adminEmail={adminEmail || appSettings.admin_email}
         onLogout={handleAdminLogout}
+        isOpenMobile={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       {/* Right Main Content Pane (Independently Scrollable) */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
+      <div className="flex-1 flex flex-col min-w-0 h-dvh overflow-y-auto overscroll-contain">
         <Header
           activeTab={activeTab}
           selectedMonth={selectedMonth}
@@ -783,10 +799,11 @@ export default function App() {
           onNavigateAlerts={() => setActiveTab('alerts')}
           onNavigateSettings={() => setActiveTab('settings')}
           onOpenInstructions={() => setIsInstructionsOpen(true)}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
         {toastError && (
-          <div className="mx-8 mt-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-3 text-[12px] text-rose-900">
+          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-3 text-[12px] text-rose-900">
             <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
               <span className="truncate">{toastError}</span>
@@ -803,7 +820,7 @@ export default function App() {
         )}
 
         {isSupabaseConnected && !dbHealthy && dbErrors.length > 0 && activeTab !== 'settings' && (
-          <div className="mx-8 mt-6 p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-4 text-[12px] text-amber-900">
+          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 sm:mt-6 p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 text-[12px] text-amber-900">
             <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
               <span className="truncate">
@@ -814,7 +831,7 @@ export default function App() {
             </div>
             <button
               onClick={() => setActiveTab('settings')}
-              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-medium rounded-lg shrink-0 transition-colors"
+              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-medium rounded-lg shrink-0 transition-colors self-start sm:self-auto"
             >
               Open Settings
             </button>

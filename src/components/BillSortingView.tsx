@@ -612,7 +612,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-8">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 sm:space-y-8">
       {/* Save Notification Banner */}
       {saveStatus && (
         <div className="p-3 bg-emerald-50 border border-emerald-200/80 rounded-lg flex items-center justify-between text-emerald-800 text-[13px] shadow-xs">
@@ -695,8 +695,8 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     </div>
 
                     {/* PDF Upload Controls */}
-                    <div className="flex flex-1 sm:justify-end items-center gap-3">
-                      <label className="flex items-center gap-2 px-3.5 py-2 border border-[#CBD5E1] hover:border-[#CBD5E1] rounded-lg text-[13px] font-medium text-slate-700 cursor-pointer bg-white transition-colors max-w-xs truncate shadow-2xs">
+                    <div className="flex flex-1 sm:justify-end items-center gap-2.5 sm:gap-3 min-w-0">
+                      <label className="flex-1 sm:flex-initial min-w-0 flex items-center gap-2 px-3.5 py-2 border border-[#CBD5E1] hover:border-[#94A3B8] rounded-lg text-[13px] font-medium text-slate-700 cursor-pointer bg-white transition-colors sm:max-w-xs truncate shadow-2xs">
                         <FileUp className="w-4 h-4 text-slate-400 shrink-0" />
                         <span className="truncate">
                           {file ? file.name : 'Choose PDF'}
@@ -835,8 +835,8 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
           </div>
 
           {/* Filters Bar */}
-          <div className="flex flex-wrap items-center gap-3 pt-2 text-[13px]">
-            <div className="relative flex-1 min-w-[180px]">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-2 text-[13px]">
+            <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
@@ -847,12 +847,12 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-slate-600 font-medium text-[13px]">Card:</span>
+            <div className="flex items-center gap-2 flex-1 sm:flex-initial min-w-[140px]">
+              <span className="text-slate-600 font-medium text-[13px] shrink-0">Card:</span>
               <select
                 value={filterCard}
                 onChange={(e) => setFilterCard(e.target.value)}
-                className="px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                className="w-full sm:w-auto px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
               >
                 <option value="all">All Cards</option>
                 {cards.map((c) => (
@@ -863,12 +863,12 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               </select>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-slate-600 font-medium text-[13px]">Person:</span>
+            <div className="flex items-center gap-2 flex-1 sm:flex-initial min-w-[150px]">
+              <span className="text-slate-600 font-medium text-[13px] shrink-0">Person:</span>
               <select
                 value={filterPerson}
                 onChange={(e) => setFilterPerson(e.target.value)}
-                className="px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                className="w-full sm:w-auto px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
               >
                 <option value="all">All (Assigned & Empty)</option>
                 <option value="unassigned">Unassigned Only</option>
@@ -880,7 +880,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               </select>
             </div>
 
-            <div className="ml-auto text-[13px] font-semibold text-slate-900 bg-slate-50 px-3.5 py-1.5 rounded-lg border border-[#CBD5E1] whitespace-nowrap shrink-0 tabular-nums">
+            <div className="w-full sm:w-auto sm:ml-auto text-center sm:text-left text-[13px] font-semibold text-slate-900 bg-slate-50 px-3.5 py-1.5 rounded-lg border border-[#CBD5E1] whitespace-nowrap shrink-0 tabular-nums">
               Total: {formatCurrency(totalFilteredAmount)}
             </div>
           </div>

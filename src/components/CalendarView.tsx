@@ -217,7 +217,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5 sm:space-y-6">
       {/* Top Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -356,11 +356,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {/* Monthly Calendar Card (Weekdays Top-to-Bottom Column, Weeks Left-to-Right Columns) */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] shadow-xs">
-        {/* Column Header: Day | Week 1 | Week 2 | ... */}
-        <div
-          className={`grid ${weekGridColsClass} border-b border-[#C1CDDC] bg-slate-50/90 rounded-t-xl divide-x divide-[#D1DAE6]`}
-        >
+      <div className="bg-white rounded-xl border border-[#CBD5E1] shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <div className="min-w-[600px]">
+            {/* Column Header: Day | Week 1 | Week 2 | ... */}
+            <div
+              className={`grid ${weekGridColsClass} border-b border-[#C1CDDC] bg-slate-50/90 divide-x divide-[#D1DAE6]`}
+            >
           <div className="py-2.5 px-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Day
           </div>
@@ -565,9 +567,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           ))}
         </div>
+          </div>
+        </div>
 
         {/* Legend Footer */}
-        <div className="px-4 py-3 border-t border-[#C1CDDC] bg-slate-50/80 rounded-b-xl flex flex-wrap items-center justify-between gap-3 text-[12px] text-slate-600">
+        <div className="px-4 py-3 border-t border-[#C1CDDC] bg-slate-50/80 flex flex-wrap items-center justify-between gap-3 text-[12px] text-slate-600">
           <div className="flex flex-wrap items-center gap-4">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />

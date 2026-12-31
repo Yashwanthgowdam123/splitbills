@@ -10,6 +10,7 @@ import {
   CalendarDays,
   Bell,
   LogOut,
+  X,
 } from 'lucide-react';
 import { ActiveTab } from '../types';
 
@@ -22,6 +23,8 @@ interface SidebarProps {
   pendingAlertsCount: number;
   adminEmail?: string;
   onLogout: () => void;
+  isOpenMobile?: boolean;
+  onCloseMobile?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -33,6 +36,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   pendingAlertsCount,
   adminEmail,
   onLogout,
+  isOpenMobile = false,
+  onCloseMobile,
 }) => {
   const navItems = [
     {
@@ -101,20 +106,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside className="w-64 shrink-0 bg-white border-r border-[#C1CDDC] flex flex-col h-screen overflow-hidden select-none">
-      {/* Brand Header with SplitBills Logo */}
-      <div className="h-16 px-5 border-b border-[#C1CDDC] flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src="/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png"
-            alt="SplitBills Logo"
-            className="h-9 w-auto object-contain shrink-0"
-          />
-        </div>
-      </div>
+    <>
+      {/* Mobile/Tablet Backdrop Overlay */}
+      {isOpenMobile && (
+        <div
+          className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px] z-40 lg:hidden"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+      )}
 
-      {/* Navigation Links (fixed, non-scrollable left panel) */}
-      <nav className="p-2.5 space-y-0.5 flex-1 overflow-hidden">
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 shrink-0 bg-white border-r border-[#C1CDDC] flex flex-col h-dvh overflow-hidden select-none shadow-xl lg:shadow-none transform transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
+          isOpenMobile ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {/* Brand Header with SplitBills Logo */}
+        <div className="h-16 px-5 border-b border-[#C1CDDC] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png"
+              alt="SplitBills Logo"
+              className="h-9 w-auto object-contain shrink-0"
+            />
+          </div>
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+              aria-label="Close navigation menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Navigation Links (scrollable on short viewports) */}
+        <nav className="p-2.5 space-y-0.5 flex-1 overflow-y-auto overscroll-contain">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -169,6 +198,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>Sign Out</span>
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 };

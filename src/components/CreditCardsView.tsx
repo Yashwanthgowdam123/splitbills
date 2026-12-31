@@ -132,9 +132,9 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   };
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       {/* Top Banner & Action */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="ds-page-title">Credit Cards</h2>
           <p className="text-[12px] font-normal text-slate-500 mt-1">

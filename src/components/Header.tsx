@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Calendar,
+  Menu,
 } from 'lucide-react';
 import { ActiveTab } from '../types';
 import { SAMPLE_BILLS_DRIVE_URL } from './InstructionsModal';
@@ -33,6 +34,7 @@ interface HeaderProps {
   onNavigateAlerts: () => void;
   onNavigateSettings?: () => void;
   onOpenInstructions?: () => void;
+  onOpenMobileMenu?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -46,6 +48,7 @@ export const Header: React.FC<HeaderProps> = ({
   onLogout,
   onNavigateAlerts,
   onNavigateSettings,
+  onOpenMobileMenu,
 }) => {
   const getTabDetails = (tab: ActiveTab) => {
     switch (tab) {
@@ -87,59 +90,74 @@ export const Header: React.FC<HeaderProps> = ({
     ])
   ).sort((a, b) => b.localeCompare(a));
 
-  return (
-    <header className="h-16 px-6 lg:px-8 border-b border-[#C1CDDC] bg-white flex items-center justify-between gap-4 sticky top-0 z-10 print:hidden shrink-0">
-      {/* Left: Breadcrumbs & Section Title */}
-      <div className="flex items-center gap-2 min-w-0">
-        <span className="text-[12px] font-medium text-[#64748B] whitespace-nowrap hidden sm:inline">
-          {details.breadcrumb}
-        </span>
-        <span className="text-slate-300 hidden sm:inline">/</span>
-        <h1 className="font-display text-[16px] font-bold text-[#0F172A] tracking-tight truncate">
-          {details.title}
-        </h1>
+  const monthSelectorControl = (
+    <div
+      className="flex items-center justify-between md:justify-start bg-[#F8FAFC] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg p-0.5 shrink-0 focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-100 transition-all w-full md:w-auto"
+      title="Global Billing Month — filters Dashboard, Monthly Records, Bill Sorting, My Share, and Alerts"
+    >
+      <button
+        type="button"
+        onClick={() => handleStepMonth(-1)}
+        className="p-1.5 rounded-md text-[#64748B] hover:bg-white hover:text-[#2563EB] transition-colors shrink-0"
+        aria-label="Previous billing month"
+      >
+        <ChevronLeft className="w-3.5 h-3.5" />
+      </button>
+
+      <div className="flex items-center justify-center gap-1.5 px-1.5 min-w-0">
+        <Calendar className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+        <select
+          aria-label="Select billing month"
+          value={isAllMonths ? 'all' : selectedMonth}
+          onChange={(e) => onSelectMonth(e.target.value)}
+          className="bg-transparent text-[13px] font-semibold text-[#0F172A] focus:outline-none cursor-pointer pr-1 tabular-nums"
+        >
+          {optionMonths.map((m) => (
+            <option key={m} value={m}>
+              {formatBillingMonth(m)}
+            </option>
+          ))}
+          <option value="all">All Months</option>
+        </select>
       </div>
 
-      {/* Center: Global Billing Month Selector */}
-      <div
-        className="flex items-center bg-[#F8FAFC] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg p-0.5 shrink-0 focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-100 transition-all"
-        title="Global Billing Month — filters Dashboard, Monthly Records, Bill Sorting, My Share, and Alerts"
+      <button
+        type="button"
+        onClick={() => handleStepMonth(1)}
+        className="p-1.5 rounded-md text-slate-600 hover:bg-white hover:text-slate-900 transition-colors shrink-0"
+        aria-label="Next billing month"
       >
-        <button
-          type="button"
-          onClick={() => handleStepMonth(-1)}
-          className="p-1.5 rounded-md text-[#64748B] hover:bg-white hover:text-[#2563EB] transition-colors"
-          aria-label="Previous billing month"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-        </button>
+        <ChevronRight className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
 
-        <div className="flex items-center gap-1.5 px-1.5">
-          <Calendar className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
-          <select
-            aria-label="Select billing month"
-            value={isAllMonths ? 'all' : selectedMonth}
-            onChange={(e) => onSelectMonth(e.target.value)}
-            className="bg-transparent text-[13px] font-semibold text-[#0F172A] focus:outline-none cursor-pointer pr-1 tabular-nums"
-          >
-            {optionMonths.map((m) => (
-              <option key={m} value={m}>
-                {formatBillingMonth(m)}
-              </option>
-            ))}
-            <option value="all">All Months</option>
-          </select>
+  return (
+    <header className="border-b border-[#C1CDDC] bg-white sticky top-0 z-10 print:hidden shrink-0">
+      <div className="h-14 sm:h-16 px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 sm:gap-4">
+        {/* Left: Mobile Menu Toggle + Breadcrumbs & Section Title */}
+        <div className="flex items-center gap-2 min-w-0">
+          {onOpenMobileMenu && (
+            <button
+              type="button"
+              onClick={onOpenMobileMenu}
+              className="lg:hidden p-2 -ml-1 rounded-lg text-slate-700 hover:bg-slate-100 border border-[#CBD5E1] transition-colors shrink-0"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          )}
+          <span className="text-[12px] font-medium text-[#64748B] whitespace-nowrap hidden sm:inline">
+            {details.breadcrumb}
+          </span>
+          <span className="text-slate-300 hidden sm:inline">/</span>
+          <h1 className="font-display text-[15px] sm:text-[16px] font-bold text-[#0F172A] tracking-tight truncate">
+            {details.title}
+          </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => handleStepMonth(1)}
-          className="p-1.5 rounded-md text-slate-600 hover:bg-white hover:text-slate-900 transition-colors"
-          aria-label="Next billing month"
-        >
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
-      </div>
+        {/* Center: Global Billing Month Selector (Desktop & Tablet) */}
+        <div className="hidden md:flex shrink-0">{monthSelectorControl}</div>
 
       {/* Right: Alerts, Practice Bills, Live DB Status, Sign Out */}
       <div className="flex items-center gap-2 shrink-0">
@@ -205,12 +223,18 @@ export const Header: React.FC<HeaderProps> = ({
 
         <button
           onClick={onLogout}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-slate-100 text-slate-700 border border-[#B8C5D6] hover:border-[#94A3B8] hover:bg-slate-200/80 transition-colors whitespace-nowrap shrink-0"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[12px] font-medium bg-slate-100 text-slate-700 border border-[#B8C5D6] hover:border-[#94A3B8] hover:bg-slate-200/80 transition-colors whitespace-nowrap shrink-0"
           title="Sign out of Admin session"
         >
           <LogOut className="w-3.5 h-3.5 text-slate-500" />
           <span className="hidden sm:inline">Sign Out</span>
         </button>
+      </div>
+      </div>
+
+      {/* Mobile-only compact Billing Month selector strip */}
+      <div className="md:hidden px-3.5 pb-2.5 pt-2 border-t border-[#D8E0EA] bg-slate-50/70">
+        {monthSelectorControl}
       </div>
     </header>
   );
