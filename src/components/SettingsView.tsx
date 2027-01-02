@@ -19,6 +19,7 @@ import {
   Send,
   Smartphone,
   ExternalLink,
+  Palette,
 } from 'lucide-react';
 import {
   BILLING_LEDGER_MIGRATION_SQL,
@@ -28,6 +29,14 @@ import {
 import { exportAllData, importData, fetchWhatsAppStatus, sendWhatsAppTestMessage } from '../services/storage';
 import { rotateAdminMfaKey } from '../services/adminLock';
 import { AppSettings, Person } from '../types';
+import { CountryPhoneInput } from './CountryPhoneInput';
+import {
+  DEFAULT_DIAL_CODE,
+  formatFullPhone,
+  parsePhoneWithCountry,
+  validatePhoneWithCountry,
+} from '../utils/phone';
+import { THEME_PRESETS, useAppTheme } from '../utils/theme';
 
 interface SettingsViewProps {
   people?: Person[];
@@ -61,6 +70,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   adminToken,
 }) => {
   const config = getSavedSupabaseConfig();
+  const { themeId, setTheme } = useAppTheme();
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
   const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
   const [copiedSchema, setCopiedSchema] = useState(false);
@@ -77,7 +87,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [waEnabled, setWaEnabled] = useState(appSettings.whatsapp?.enabled ?? true);
   const [waFreeOnly, setWaFreeOnly] = useState(appSettings.whatsapp?.free_only_mode ?? true);
   const [waEmailFallback, setWaEmailFallback] = useState(appSettings.whatsapp?.email_fallback ?? true);
-  const [waBusinessPhone, setWaBusinessPhone] = useState(appSettings.whatsapp?.business_phone_number || '');
+  const initialWaBusiness = parsePhoneWithCountry(appSettings.whatsapp?.business_phone_number);
+  const [waBusinessDialCode, setWaBusinessDialCode] = useState(initialWaBusiness.dialCode);
+  const [waBusinessDigits, setWaBusinessDigits] = useState(initialWaBusiness.nationalDigits);
   const [waMonthlyLimit, setWaMonthlyLimit] = useState(appSettings.whatsapp?.monthly_free_limit ?? 1000);
   const [waSafetyThreshold, setWaSafetyThreshold] = useState(appSettings.whatsapp?.safety_threshold ?? 50);
 
@@ -89,7 +101,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     hasAppSecret: boolean;
     metrics?: any;
   } | null>(null);
-  const [testPhone, setTestPhone] = useState('');
+  const [testDialCode, setTestDialCode] = useState(DEFAULT_DIAL_CODE);
+  const [testDigits, setTestDigits] = useState('');
   const [testCustomMsg, setTestCustomMsg] = useState('');
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
@@ -118,7 +131,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setWaEnabled(appSettings.whatsapp.enabled ?? true);
       setWaFreeOnly(appSettings.whatsapp.free_only_mode ?? true);
       setWaEmailFallback(appSettings.whatsapp.email_fallback ?? true);
-      setWaBusinessPhone(appSettings.whatsapp.business_phone_number || '');
+      const parsedWaBiz = parsePhoneWithCountry(appSettings.whatsapp.business_phone_number);
+      setWaBusinessDialCode(parsedWaBiz.dialCode);
+      setWaBusinessDigits(parsedWaBiz.nationalDigits);
       setWaMonthlyLimit(appSettings.whatsapp.monthly_free_limit ?? 1000);
       setWaSafetyThreshold(appSettings.whatsapp.safety_threshold ?? 50);
     }
@@ -142,6 +157,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSaveAllSettings = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    const waBizErr = validatePhoneWithCountry(
+      waBusinessDialCode,
+      waBusinessDigits,
+      'Business WhatsApp Number'
+    );
+    if (waBizErr) {
+      setActionErrorMsg(waBizErr);
+      return;
+    }
     try {
       setSavingSettings(true);
       setActionErrorMsg(null);
@@ -154,7 +178,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           enabled: waEnabled,
           free_only_mode: waFreeOnly,
           email_fallback: waEmailFallback,
-          business_phone_number: waBusinessPhone.trim(),
+          business_phone_number: formatFullPhone(waBusinessDialCode, waBusinessDigits),
           monthly_free_limit: Number(waMonthlyLimit) || 1000,
           safety_threshold: Number(waSafetyThreshold) || 50,
         },
@@ -170,15 +194,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSendTestWhatsApp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!testPhone.trim()) {
+    if (!testDigits.trim()) {
       setActionErrorMsg('Please enter a recipient mobile number for the WhatsApp test message.');
+      return;
+    }
+    const testErr = validatePhoneWithCountry(
+      testDialCode,
+      testDigits,
+      'Recipient WhatsApp Number'
+    );
+    if (testErr) {
+      setActionErrorMsg(testErr);
       return;
     }
     setIsSendingTest(true);
     setActionErrorMsg(null);
     try {
       const res = await sendWhatsAppTestMessage(adminToken, {
-        to_phone: testPhone.trim(),
+        to_phone: formatFullPhone(testDialCode, testDigits),
         message: testCustomMsg.trim() || undefined,
       });
       if (res.success) {
@@ -315,14 +348,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6 sm:space-y-8">
       <div>
         <h2 className="ds-page-title">SplitBills Settings</h2>
-        <p className="text-[12px] font-normal text-slate-500 mt-1">
+        <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-1">
           Configure UPI payment QR details, Admin Email &amp; Authenticator MFA, live Supabase database health, and backups.
         </p>
       </div>
 
       {actionSuccessMsg && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2 text-emerald-800 text-[13px]">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+        <div className="p-3.5 bg-[var(--sb-selected)] border border-[var(--sb-selected-border)] rounded-lg flex items-center gap-2 text-[var(--sb-accent-deep)] text-[13px]">
+          <CheckCircle2 className="w-4 h-4 text-[var(--sb-accent)] shrink-0" />
           <span className="font-medium">{actionSuccessMsg}</span>
         </div>
       )}
@@ -334,21 +367,102 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
+      {/* SECTION 0: Appearance & Theme Color Picker */}
+      <div className="ds-card p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--sb-border-subtle)] pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[var(--sb-selected)] border border-[var(--sb-selected-border)] flex items-center justify-center text-[var(--sb-accent)] shrink-0">
+              <Palette className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">
+                Appearance &amp; Theme Color
+              </h3>
+              <p className="text-[12px] text-[var(--sb-text-secondary)]">
+                Choose the accent color and surface tone used across the dashboard, charts, and navigation.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--sb-selected)] border border-[var(--sb-selected-border)] text-[11.5px] font-semibold text-[var(--sb-accent)] self-start sm:self-auto">
+            <span
+              className="w-2 h-2 rounded-full"
+              style={{ backgroundColor: THEME_PRESETS.find((t) => t.id === themeId)?.accent }}
+            />
+            {THEME_PRESETS.find((t) => t.id === themeId)?.name}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {THEME_PRESETS.map((preset) => {
+            const isActive = themeId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setTheme(preset.id);
+                  setActionSuccessMsg(`Theme switched to ${preset.name}.`);
+                  setTimeout(() => setActionSuccessMsg(null), 2600);
+                }}
+                aria-pressed={isActive}
+                className={`group text-left p-3.5 rounded-xl border transition-all duration-150 ${
+                  isActive
+                    ? 'bg-[var(--sb-selected)]/70 border-[var(--sb-accent)] shadow-xs ring-2 ring-[var(--sb-accent)]/15'
+                    : 'bg-white border-[var(--sb-border)] hover:border-[var(--sb-border-hover)] hover:bg-[var(--sb-elevated)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-5 h-5 rounded-full border border-black/10 shadow-2xs"
+                      style={{ backgroundColor: preset.accent }}
+                    />
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-black/10"
+                      style={{ backgroundColor: preset.accentSecondary }}
+                    />
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-black/10"
+                      style={{ backgroundColor: preset.selectedBg }}
+                    />
+                  </div>
+                  {isActive && (
+                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[var(--sb-accent)] text-white">
+                      <Check className="w-3 h-3" strokeWidth={2.5} />
+                    </span>
+                  )}
+                </div>
+                <div className="text-[13px] font-semibold text-[var(--sb-text-primary)]">
+                  {preset.name}
+                </div>
+                <div className="text-[11.5px] text-[var(--sb-text-secondary)] mt-0.5 leading-snug">
+                  {preset.description}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="text-[11.5px] text-[var(--sb-text-muted)]">
+          Changes apply immediately across all charts, cards, and buttons and save automatically in this browser.
+        </p>
+      </div>
+
       {/* SECTION 1: Website UPI QR & Resend Admin Email Settings */}
       <form
         onSubmit={handleSaveAllSettings}
-        className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-5"
+        className="bg-white rounded-xl border border-[var(--sb-border)] p-6 shadow-xs space-y-5"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D8E0EA] pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sb-border-subtle)] pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0F172A] flex items-center justify-center text-white shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[var(--sb-text-primary)] flex items-center justify-center text-white shrink-0">
               <QrCode className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-[16px] font-semibold text-slate-900">
+              <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">
                 UPI Payment QR &amp; Admin Email Settings
               </h3>
-              <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+              <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-0.5">
                 Configure your UPI ID and Payee Display Name directly inside SplitBills and set your Admin Email for Email OTPs &amp; payment alerts.
               </p>
             </div>
@@ -357,7 +471,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <span
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium shrink-0 ${
               resendConfigured
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                ? 'bg-[var(--sb-selected)] text-[var(--sb-accent)] border border-[var(--sb-selected-border)]'
                 : 'bg-amber-50 text-amber-800 border border-amber-200'
             }`}
           >
@@ -372,7 +486,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+            <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
               Admin UPI ID (VPA)
             </label>
             <input
@@ -380,12 +494,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={upiId}
               onChange={(e) => setUpiId(e.target.value)}
               placeholder="e.g. yourname@okicici"
-              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
             />
           </div>
 
           <div>
-            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+            <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
               Payee Display Name
             </label>
             <input
@@ -393,14 +507,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={upiName}
               onChange={(e) => setUpiName(e.target.value)}
               placeholder="e.g. Yashwanth"
-              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+            <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
               Admin Email ID (Used for Admin Email OTP Login &amp; Payment Alerts)
             </label>
             <input
@@ -408,18 +522,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={adminEmail}
               onChange={(e) => setAdminEmail(e.target.value)}
               placeholder="e.g. admin@yourdomain.com"
-              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
             />
           </div>
 
           <div>
-            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+            <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
               Owner Profile (&ldquo;My Share&rdquo; Identity)
             </label>
             <select
               value={ownerPersonId}
               onChange={(e) => setOwnerPersonId(e.target.value)}
-              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
             >
               <option value="">Auto-match by Admin Email</option>
               {people.map((p) => (
@@ -429,7 +543,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-slate-500 mt-1">
+            <p className="text-[11px] text-[var(--sb-text-secondary)] mt-1">
               Expenses assigned to this profile count as &ldquo;My Share&rdquo; instead of member receivables.
             </p>
           </div>
@@ -439,7 +553,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="submit"
             disabled={savingSettings}
-            className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+            className="px-4 py-2 text-[14px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
           >
             {savingSettings ? 'Saving...' : 'Save UPI & Admin Email Settings'}
           </button>
@@ -447,22 +561,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </form>
 
       {/* SECTION 2: Official Meta WhatsApp Cloud API Integration (Free-Only Mode) */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D8E0EA] pb-4">
+      <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 shadow-xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sb-border-subtle)] pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white shrink-0 shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-[var(--sb-accent)] flex items-center justify-center text-white shrink-0 shadow-xs">
               <MessageSquare className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-[16px] font-semibold text-slate-900">
+                <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">
                   Meta WhatsApp Cloud API (Free-Only Mode)
                 </h3>
-                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--sb-selected)] text-[var(--sb-accent)] border border-[var(--sb-selected-border)]">
                   ₹0.00 Cost Protection
                 </span>
               </div>
-              <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+              <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-0.5">
                 Deliver payment breakdowns, statement access, and UPI details via official WhatsApp Cloud API within Meta&apos;s free 24-hour service window.
               </p>
             </div>
@@ -472,7 +586,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium ${
                 waStatus?.isConfigured
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  ? 'bg-[var(--sb-selected)] text-[var(--sb-accent)] border border-[var(--sb-selected-border)]'
                   : 'bg-amber-50 text-amber-800 border border-amber-200'
               }`}
             >
@@ -488,10 +602,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* WhatsApp Channel Toggles */}
         <div className="space-y-4">
-          <div className="flex items-start justify-between gap-4 p-3.5 bg-slate-50/70 border border-[#CBD5E1] rounded-xl">
+          <div className="flex items-start justify-between gap-4 p-3.5 bg-[var(--sb-elevated)]/70 border border-[var(--sb-border)] rounded-xl">
             <div className="space-y-0.5">
-              <div className="text-[13px] font-semibold text-slate-900">Enable WhatsApp Messaging Channel</div>
-              <p className="text-[12px] text-slate-500">
+              <div className="text-[13px] font-semibold text-[var(--sb-text-primary)]">Enable WhatsApp Messaging Channel</div>
+              <p className="text-[12px] text-[var(--sb-text-secondary)]">
                 Send statement summaries and payment details via WhatsApp alongside email alerts.
               </p>
             </div>
@@ -502,21 +616,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) => setWaEnabled(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              <div className="w-11 h-6 bg-[var(--sb-border)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[var(--sb-border)] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--sb-accent)]"></div>
             </label>
           </div>
 
-          <div className="flex items-start justify-between gap-4 p-3.5 bg-emerald-50/50 border border-emerald-200/80 rounded-xl">
+          <div className="flex items-start justify-between gap-4 p-3.5 bg-[var(--sb-selected)]/50 border border-[var(--sb-selected-border)]/80 rounded-xl">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2">
-                <span className="text-[13px] font-semibold text-emerald-950">
+                <span className="text-[13px] font-semibold text-[var(--sb-text-primary)]">
                   Strict Free-Only Mode (Zero Extra Cost)
                 </span>
-                <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded">
+                <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 bg-[#E0E2FF] text-[var(--sb-accent-deep)] rounded">
                   Enforced
                 </span>
               </div>
-              <p className="text-[12px] text-emerald-800/80 leading-relaxed">
+              <p className="text-[12px] text-[var(--sb-accent-deep)]/80 leading-relaxed">
                 Only sends messages within the eligible 24-hour customer service window initiated by customer contact. Never sends chargeable template messages.
               </p>
             </div>
@@ -527,14 +641,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) => setWaFreeOnly(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              <div className="w-11 h-6 bg-[var(--sb-border)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[var(--sb-border)] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--sb-accent)]"></div>
             </label>
           </div>
 
-          <div className="flex items-start justify-between gap-4 p-3.5 bg-slate-50/70 border border-[#CBD5E1] rounded-xl">
+          <div className="flex items-start justify-between gap-4 p-3.5 bg-[var(--sb-elevated)]/70 border border-[var(--sb-border)] rounded-xl">
             <div className="space-y-0.5">
-              <div className="text-[13px] font-semibold text-slate-900">Resend Email Fallback</div>
-              <p className="text-[12px] text-slate-500">
+              <div className="text-[13px] font-semibold text-[var(--sb-text-primary)]">Resend Email Fallback</div>
+              <p className="text-[12px] text-[var(--sb-text-secondary)]">
                 If the 24-hour customer service window is closed or free quota limit is reached, automatically deliver notifications via existing Resend email.
               </p>
             </div>
@@ -545,7 +659,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) => setWaEmailFallback(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              <div className="w-11 h-6 bg-[var(--sb-border)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[var(--sb-border)] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--sb-accent)]"></div>
             </label>
           </div>
         </div>
@@ -553,23 +667,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* WhatsApp Phone & Quota Inputs */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
           <div>
-            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+            <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
               Business WhatsApp Number
             </label>
-            <input
-              type="text"
-              value={waBusinessPhone}
-              onChange={(e) => setWaBusinessPhone(e.target.value)}
-              placeholder="e.g. +91 98765 43210"
-              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+            <CountryPhoneInput
+              dialCode={waBusinessDialCode}
+              nationalDigits={waBusinessDigits}
+              onDialCodeChange={setWaBusinessDialCode}
+              onNationalDigitsChange={setWaBusinessDigits}
+              ariaLabel="Business WhatsApp Number"
             />
-            <p className="text-[11px] text-slate-500 mt-1">
+            <p className="text-[11px] text-[var(--sb-text-secondary)] mt-1">
               Used for click-to-chat links (wa.me) in user portals and emails.
             </p>
           </div>
 
           <div>
-            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+            <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
               Monthly Free Allowance
             </label>
             <input
@@ -579,15 +693,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={waMonthlyLimit}
               onChange={(e) => setWaMonthlyLimit(Number(e.target.value))}
               placeholder="1000"
-              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
             />
-            <p className="text-[11px] text-slate-500 mt-1">
+            <p className="text-[11px] text-[var(--sb-text-secondary)] mt-1">
               Eligible monthly free message allowance (default 1,000).
             </p>
           </div>
 
           <div>
-            <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+            <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
               Safety Threshold Buffer
             </label>
             <input
@@ -597,9 +711,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={waSafetyThreshold}
               onChange={(e) => setWaSafetyThreshold(Number(e.target.value))}
               placeholder="50"
-              className="w-full px-3 py-2 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="w-full px-3 py-2 text-[14px] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
             />
-            <p className="text-[11px] text-slate-500 mt-1">
+            <p className="text-[11px] text-[var(--sb-text-secondary)] mt-1">
               Stops sending before quota exhaustion to avoid accidental charges.
             </p>
           </div>
@@ -610,33 +724,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="button"
             onClick={() => handleSaveAllSettings()}
             disabled={savingSettings}
-            className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+            className="px-4 py-2 text-[14px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
           >
             {savingSettings ? 'Saving...' : 'Save WhatsApp Settings'}
           </button>
         </div>
 
         {/* Test Message Box */}
-        <div className="pt-4 border-t border-[#D8E0EA]">
-          <h4 className="text-[14px] font-semibold text-slate-900 mb-1">
+        <div className="pt-4 border-t border-[var(--sb-border-subtle)]">
+          <h4 className="text-[14px] font-semibold text-[var(--sb-text-primary)] mb-1">
             Send WhatsApp Test Notification
           </h4>
-          <p className="text-[12px] text-slate-500 mb-3">
+          <p className="text-[12px] text-[var(--sb-text-secondary)] mb-3">
             Verify your Meta WhatsApp Cloud API credentials by sending a live test notification to any WhatsApp number.
           </p>
 
-          <form onSubmit={handleSendTestWhatsApp} className="flex flex-col sm:flex-row items-center gap-3">
-            <input
-              type="text"
-              value={testPhone}
-              onChange={(e) => setTestPhone(e.target.value)}
-              placeholder="Recipient WhatsApp number (e.g. +91 98765 43210)"
-              className="flex-1 w-full px-3 py-2 text-[13px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+          <form onSubmit={handleSendTestWhatsApp} className="flex flex-col sm:flex-row sm:items-start gap-3">
+            <CountryPhoneInput
+              dialCode={testDialCode}
+              nationalDigits={testDigits}
+              onDialCodeChange={setTestDialCode}
+              onNationalDigitsChange={setTestDigits}
+              ariaLabel="Recipient WhatsApp Number"
+              className="flex-1 w-full"
+              compact
             />
             <button
               type="submit"
-              disabled={isSendingTest || !testPhone.trim()}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg transition-colors shadow-xs shrink-0"
+              disabled={isSendingTest || !testDigits.trim()}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors shadow-xs shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
               <span>{isSendingTest ? 'Sending...' : 'Send Test WhatsApp'}</span>
@@ -645,16 +761,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {/* Webhook Callback & Meta Verification Guide */}
-        <div className="p-4 bg-slate-50 border border-[#CBD5E1] rounded-xl space-y-3">
+        <div className="p-4 bg-[var(--sb-elevated)] border border-[var(--sb-border)] rounded-xl space-y-3">
           <div className="flex items-center justify-between">
-            <div className="text-[13px] font-semibold text-slate-900">
+            <div className="text-[13px] font-semibold text-[var(--sb-text-primary)]">
               Meta Webhook Configuration Details
             </div>
             <a
               href="https://developers.facebook.com/apps"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[12px] text-blue-600 hover:underline"
+              className="inline-flex items-center gap-1 text-[12px] text-[var(--sb-accent)] hover:underline"
             >
               <span>Meta App Dashboard</span>
               <ExternalLink className="w-3 h-3" />
@@ -663,9 +779,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
             <div>
-              <span className="text-slate-500 font-medium">Callback URL:</span>
+              <span className="text-[var(--sb-text-secondary)] font-medium">Callback URL:</span>
               <div className="mt-1 flex items-center gap-2">
-                <code className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-slate-800 font-mono text-[11px] truncate">
+                <code className="flex-1 px-2.5 py-1.5 bg-white border border-[var(--sb-border)] rounded text-[var(--sb-text-primary)] font-mono text-[11px] truncate">
                   {typeof window !== 'undefined'
                     ? `${window.location.origin}/api/whatsapp/webhook`
                     : '/api/whatsapp/webhook'}
@@ -678,20 +794,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     setCopiedWebhookUrl(true);
                     setTimeout(() => setCopiedWebhookUrl(false), 2000);
                   }}
-                  className="px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded hover:bg-slate-100 text-slate-700"
+                  className="px-2.5 py-1.5 bg-white border border-[var(--sb-border)] rounded hover:bg-[var(--sb-sidebar)] text-[var(--sb-text-primary)]"
                 >
-                  {copiedWebhookUrl ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedWebhookUrl ? <Check className="w-3.5 h-3.5 text-[var(--sb-accent)]" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
 
             <div>
-              <span className="text-slate-500 font-medium">Webhook Verify Token:</span>
+              <span className="text-[var(--sb-text-secondary)] font-medium">Webhook Verify Token:</span>
               <div className="mt-1 flex items-center gap-2 flex-wrap">
-                <code className="px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-slate-800 font-mono text-[11px]">
+                <code className="px-2.5 py-1.5 bg-white border border-[var(--sb-border)] rounded text-[var(--sb-text-primary)] font-mono text-[11px]">
                   WHATSAPP_VERIFY_TOKEN
                 </code>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-[var(--sb-text-secondary)]">
                   (Default if unset: <span className="font-mono">splitbills_verify_token</span> · Subscribe to &apos;messages&apos;)
                 </span>
               </div>
@@ -701,15 +817,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* SECTION 2: Admin Authenticator MFA Panel */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-4">
+      <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[var(--sb-selected)] text-[var(--sb-accent)] border border-[var(--sb-selected-border)] flex items-center justify-center shrink-0">
               <KeyRound className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-[16px] font-semibold text-slate-900">Admin Email OTP &amp; Authenticator MFA</h3>
-              <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+              <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">Admin Email OTP &amp; Authenticator MFA</h3>
+              <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-0.5">
                 Passwordless Admin sign-in is protected by Authenticator App TOTP (RFC 6238) + Email OTP.
               </p>
             </div>
@@ -719,7 +835,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="button"
             onClick={handleRotateMfa}
             disabled={rotatingMfa}
-            className="flex items-center gap-2 px-4 py-2 text-[13px] font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors shrink-0"
+            className="flex items-center gap-2 px-4 py-2 text-[13px] font-medium text-[var(--sb-text-primary)] bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)] rounded-lg transition-colors shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${rotatingMfa ? 'animate-spin' : ''}`} />
             <span>{rotatingMfa ? 'Rotating...' : 'Rotate Authenticator MFA Key'}</span>
@@ -727,27 +843,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {rotatedMfaData && (
-          <div className="p-4 bg-slate-50 border border-[#CBD5E1] rounded-xl space-y-3">
+          <div className="p-4 bg-[var(--sb-elevated)] border border-[var(--sb-border)] rounded-xl space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center gap-4">
               <img
                 src={rotatedMfaData.qrUrl}
                 alt="New MFA QR Code"
-                className="w-32 h-32 rounded-lg bg-white p-1 border border-[#CBD5E1] shrink-0"
+                className="w-32 h-32 rounded-lg bg-white p-1 border border-[var(--sb-border)] shrink-0"
               />
-              <div className="space-y-2 text-[12px] text-slate-600">
-                <div className="font-semibold text-slate-900">New Authenticator Secret Active</div>
+              <div className="space-y-2 text-[12px] text-[var(--sb-text-secondary)]">
+                <div className="font-semibold text-[var(--sb-text-primary)]">New Authenticator Secret Active</div>
                 <p>Scan this QR code with your Authenticator App. Previous authenticator codes are now replaced.</p>
-                <div className="font-mono text-[12px] bg-white px-2.5 py-1.5 border border-[#CBD5E1] rounded text-slate-800 inline-block">
+                <div className="font-mono text-[12px] bg-white px-2.5 py-1.5 border border-[var(--sb-border)] rounded text-[var(--sb-text-primary)] inline-block">
                   {rotatedMfaData.manualSecret}
                 </div>
               </div>
             </div>
             {rotatedMfaData.recoveryCodes.length > 0 && (
-              <div className="pt-2 border-t border-[#C1CDDC]">
-                <div className="text-[12px] font-semibold text-slate-700 mb-1.5">New One-Time Recovery Codes</div>
+              <div className="pt-2 border-t border-[var(--sb-border)]">
+                <div className="text-[12px] font-semibold text-[var(--sb-text-primary)] mb-1.5">New One-Time Recovery Codes</div>
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-[12px] font-mono">
                   {rotatedMfaData.recoveryCodes.map((c) => (
-                    <div key={c} className="bg-white border border-[#CBD5E1] rounded px-2 py-1 text-center text-slate-800">
+                    <div key={c} className="bg-white border border-[var(--sb-border)] rounded px-2 py-1 text-center text-[var(--sb-text-primary)]">
                       {c}
                     </div>
                   ))}
@@ -759,15 +875,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* SECTION 3: Live Database Connection & Schema */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D8E0EA] pb-4">
+      <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 shadow-xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sb-border-subtle)] pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0F172A] flex items-center justify-center text-white shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[var(--sb-text-primary)] flex items-center justify-center text-white shrink-0">
               <Database className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-[16px] font-semibold text-slate-900">Live Supabase Database</h3>
-              <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+              <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">Live Supabase Database</h3>
+              <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-0.5">
                 Every action reads and writes directly to Supabase in real time (no manual sync needed, no Supabase Auth used).
               </p>
             </div>
@@ -778,7 +894,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="button"
               onClick={handleRecheckDb}
               disabled={recheckingDb}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-[var(--sb-text-primary)] bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)]/80 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${recheckingDb ? 'animate-spin' : ''}`} />
               <span>{recheckingDb ? 'Checking...' : 'Re-check'}</span>
@@ -787,15 +903,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium shrink-0 ${
                 isSupabaseConnected && dbHealthy
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  ? 'bg-[var(--sb-selected)] text-[var(--sb-accent)] border border-[var(--sb-selected-border)]'
                   : isSupabaseConnected && !dbHealthy
                   ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                  : 'bg-slate-100 text-slate-600 border border-[#CBD5E1]'
+                  : 'bg-[var(--sb-sidebar)] text-[var(--sb-text-secondary)] border border-[var(--sb-border)]'
               }`}
             >
               {isSupabaseConnected && dbHealthy ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <CheckCircle2 className="w-4 h-4 text-[var(--sb-accent)]" />
                   <span>Live DB Connected</span>
                 </>
               ) : isSupabaseConnected && !dbHealthy ? (
@@ -810,7 +926,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </>
               ) : (
                 <>
-                  <HardDrive className="w-4 h-4 text-slate-400" />
+                  <HardDrive className="w-4 h-4 text-[var(--sb-text-muted)]" />
                   <span>Memory Fallback</span>
                 </>
               )}
@@ -843,12 +959,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
-          <div className="p-4 bg-slate-50/80 rounded-xl border border-[#CBD5E1] space-y-1">
-            <div className="text-slate-500 font-medium text-[12px] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <div className="p-4 bg-[var(--sb-elevated)]/80 rounded-xl border border-[var(--sb-border)] space-y-1">
+            <div className="text-[var(--sb-text-secondary)] font-medium text-[12px] flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[var(--sb-accent)]" />
               <span>Database Mode</span>
             </div>
-            <div className="font-medium text-slate-800">
+            <div className="font-medium text-[var(--sb-text-primary)]">
               {isSupabaseConnected
                 ? supabaseHostHint
                   ? `Live Server (${supabaseHostHint})`
@@ -857,12 +973,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="p-4 bg-slate-50/80 rounded-xl border border-[#CBD5E1] space-y-1">
-            <div className="text-slate-500 font-medium text-[12px] flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-slate-400" />
+          <div className="p-4 bg-[var(--sb-elevated)]/80 rounded-xl border border-[var(--sb-border)] space-y-1">
+            <div className="text-[var(--sb-text-secondary)] font-medium text-[12px] flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-[var(--sb-text-muted)]" />
               <span>Storage Bucket</span>
             </div>
-            <div className="font-medium text-slate-800">
+            <div className="font-medium text-[var(--sb-text-primary)]">
               {config.storageBucket || 'credit-card-bills'}
             </div>
           </div>
@@ -873,7 +989,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={() => setShowOverrideForm((v) => !v)}
-            className="text-[12px] font-medium text-slate-700 hover:text-slate-900 underline underline-offset-2"
+            className="text-[12px] font-medium text-[var(--sb-text-primary)] hover:text-[var(--sb-text-primary)] underline underline-offset-2"
           >
             {showOverrideForm
               ? 'Hide Supabase Project URL / Key Form'
@@ -883,14 +999,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {showOverrideForm && (
             <form
               onSubmit={handleConnectSupabaseOverride}
-              className="mt-3 p-4 bg-slate-50 border border-[#CBD5E1] rounded-xl space-y-3"
+              className="mt-3 p-4 bg-[var(--sb-elevated)] border border-[var(--sb-border)] rounded-xl space-y-3"
             >
-              <div className="text-[12px] text-slate-600">
+              <div className="text-[12px] text-[var(--sb-text-secondary)]">
                 Test and connect your active Supabase project immediately (for permanent persistence across restarts, also save <span className="font-mono">SUPABASE_URL</span> &amp; <span className="font-mono">SUPABASE_ANON_KEY</span> in Environment Variables / Secrets).
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                  <label className="block text-[12px] font-medium text-[var(--sb-text-primary)] mb-1">
                     Supabase Project URL
                   </label>
                   <input
@@ -898,12 +1014,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={sbUrlInput}
                     onChange={(e) => setSbUrlInput(e.target.value)}
                     placeholder="https://yourprojectref.supabase.co"
-                    className="w-full px-3 py-2 text-[13px] bg-white border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2 text-[13px] bg-white border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-medium text-slate-700 mb-1">
+                  <label className="block text-[12px] font-medium text-[var(--sb-text-primary)] mb-1">
                     Supabase Anon Key
                   </label>
                   <input
@@ -911,7 +1027,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={sbKeyInput}
                     onChange={(e) => setSbKeyInput(e.target.value)}
                     placeholder="eyJhbGciOi..."
-                    className="w-full px-3 py-2 text-[13px] bg-white border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2 text-[13px] bg-white border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
                     required
                   />
                 </div>
@@ -920,7 +1036,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingSbOverride}
-                  className="px-4 py-2 text-[13px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
+                  className="px-4 py-2 text-[13px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors"
                 >
                   {savingSbOverride ? 'Testing Connection...' : 'Test & Connect Live Database'}
                 </button>
@@ -929,14 +1045,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
 
-        <div className="pt-4 border-t border-[#D8E0EA] space-y-5">
+        <div className="pt-4 border-t border-[var(--sb-border-subtle)] space-y-5">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h4 className="text-[14px] font-semibold text-slate-900">
+                <h4 className="text-[14px] font-semibold text-[var(--sb-text-primary)]">
                   Additive Billing Ledger Migration (Recommended for Existing DBs)
                 </h4>
-                <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+                <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-0.5">
                   Safe, idempotent <span className="font-mono">IF NOT EXISTS</span> migration adding cycle columns,{' '}
                   <span className="font-mono">payment_allocations</span>, <span className="font-mono">billing_months</span>, and indexes without deleting any data:
                 </p>
@@ -944,13 +1060,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyMigration}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shrink-0"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium text-[var(--sb-accent-deep)] bg-[var(--sb-selected)] hover:bg-[#E0E2FF] border border-[var(--sb-selected-border)] rounded-lg transition-colors shrink-0"
               >
-                {copiedMigration ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                {copiedMigration ? <Check className="w-4 h-4 text-[var(--sb-accent)]" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedMigration ? 'Copied!' : 'Copy Migration SQL'}</span>
               </button>
             </div>
-            <pre className="p-3.5 bg-emerald-50/40 rounded-lg border border-emerald-200/70 text-[11px] font-mono text-slate-700 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+            <pre className="p-3.5 bg-[var(--sb-selected)]/40 rounded-lg border border-[var(--sb-selected-border)]/70 text-[11px] font-mono text-[var(--sb-text-primary)] max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
               {BILLING_LEDGER_MIGRATION_SQL}
             </pre>
           </div>
@@ -958,22 +1074,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h4 className="text-[14px] font-semibold text-slate-900">Full SplitBills SQL Schema</h4>
-                <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+                <h4 className="text-[14px] font-semibold text-[var(--sb-text-primary)]">Full SplitBills SQL Schema</h4>
+                <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-0.5">
                   Run this SQL in your Supabase SQL Editor when initializing a fresh database:
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleCopySchema}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors shrink-0"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium text-[var(--sb-text-primary)] bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)]/80 rounded-lg transition-colors shrink-0"
               >
-                {copiedSchema ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                {copiedSchema ? <Check className="w-4 h-4 text-[var(--sb-accent)]" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedSchema ? 'Copied!' : 'Copy SQL Schema'}</span>
               </button>
             </div>
 
-            <pre className="p-3.5 bg-slate-50/80 rounded-lg border border-[#CBD5E1] text-[12px] font-normal text-slate-700 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+            <pre className="p-3.5 bg-[var(--sb-elevated)]/80 rounded-lg border border-[var(--sb-border)] text-[12px] font-normal text-[var(--sb-text-primary)] max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap">
               {SUPABASE_SQL_SCHEMA}
             </pre>
           </div>
@@ -981,10 +1097,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* SECTION 4: Data Backup & Restore */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-4">
+      <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 shadow-xs space-y-4">
         <div>
-          <h3 className="text-[16px] font-semibold text-slate-900">Backup &amp; Data Portability</h3>
-          <p className="text-[12px] font-normal text-slate-500 mt-0.5">
+          <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">Backup &amp; Data Portability</h3>
+          <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-0.5">
             Export a full JSON backup from the live database or restore records into SplitBills.
           </p>
         </div>
@@ -992,17 +1108,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <button
             onClick={handleExportBackup}
-            className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors"
+            className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-[var(--sb-text-primary)] bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)]/80 rounded-lg transition-colors"
           >
-            <Download className="w-4 h-4 text-slate-600" />
+            <Download className="w-4 h-4 text-[var(--sb-text-secondary)]" />
             <span>Export Backup (JSON)</span>
           </button>
 
           <button
             onClick={handleImportBackupClick}
-            className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors"
+            className="flex items-center gap-2 px-4 py-2 text-[14px] font-medium text-[var(--sb-text-primary)] bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)]/80 rounded-lg transition-colors"
           >
-            <Upload className="w-4 h-4 text-slate-600" />
+            <Upload className="w-4 h-4 text-[var(--sb-text-secondary)]" />
             <span>Import Backup (JSON)</span>
           </button>
           <input

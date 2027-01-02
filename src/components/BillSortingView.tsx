@@ -615,23 +615,23 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 sm:space-y-8">
       {/* Save Notification Banner */}
       {saveStatus && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200/80 rounded-lg flex items-center justify-between text-emerald-800 text-[13px] shadow-xs">
+        <div className="p-3 bg-[var(--sb-selected)] border border-[var(--sb-selected-border)]/80 rounded-lg flex items-center justify-between text-[var(--sb-accent-deep)] text-[13px] shadow-xs">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <CheckCircle2 className="w-4 h-4 text-[var(--sb-accent)]" />
             <span className="font-medium">{saveStatus}</span>
           </div>
-          <span className="text-[12px] text-emerald-600 font-normal">Auto-persisted</span>
+          <span className="text-[12px] text-[var(--sb-accent)] font-normal">Auto-persisted</span>
         </div>
       )}
 
       {/* SECTION 1: Credit Card Statement Upload Rows */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 shadow-xs space-y-4">
+      <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="ds-page-title">
               Upload Credit Card Statements
             </h2>
-            <p className="text-[12px] font-normal text-slate-500 mt-1">
+            <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-1">
               Select monthly PDF statements for each card. Only debit / DR transactions will be extracted.
             </p>
           </div>
@@ -645,13 +645,13 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               <FolderDown className="w-3.5 h-3.5" />
               <span>Practice Bills (Google Drive)</span>
             </a>
-            <span className="text-slate-300">|</span>
+            <span className="text-[var(--sb-border-strong)]">|</span>
             <button
               onClick={() => {
                 setPasteMode(true);
                 setPastedText('');
               }}
-              className="text-[13px] text-slate-600 hover:text-slate-900 font-medium underline underline-offset-2 transition-colors"
+              className="text-[13px] text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)] font-medium underline underline-offset-2 transition-colors"
             >
               Paste Statement Text
             </button>
@@ -659,14 +659,14 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
         </div>
 
         {cards.length === 0 ? (
-          <div className="p-6 text-center bg-slate-50 rounded-lg border border-[#CBD5E1]">
-            <CardIcon className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-            <p className="text-[13px] text-slate-600 font-medium">
+          <div className="p-6 text-center bg-[var(--sb-elevated)] rounded-lg border border-[var(--sb-border)]">
+            <CardIcon className="w-8 h-8 text-[var(--sb-border-strong)] mx-auto mb-2" />
+            <p className="text-[13px] text-[var(--sb-text-secondary)] font-medium">
               No credit cards found. Please add credit cards in Module 1 first.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#D8E0EA] border border-[#D8E0EA] rounded-lg">
+          <div className="divide-y divide-[var(--sb-border-subtle)] border border-[var(--sb-border-subtle)] rounded-lg">
             {cards.map((card) => {
               const file = selectedFiles[card.id];
               const isProcessing = processingCardId === card.id;
@@ -676,19 +676,19 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               return (
                 <div
                   key={card.id}
-                  className="p-4 flex flex-col gap-3 hover:bg-slate-50/40 transition-colors"
+                  className="p-4 flex flex-col gap-3 hover:bg-[var(--sb-elevated)]/40 transition-colors"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     {/* Card Title & Info */}
                     <div className="flex items-center gap-3 min-w-[200px]">
-                      <div className="w-8 h-8 rounded-lg bg-slate-100 border border-[#CBD5E1] flex items-center justify-center font-semibold text-[13px] text-slate-700">
+                      <div className="w-8 h-8 rounded-lg bg-[var(--sb-sidebar)] border border-[var(--sb-border)] flex items-center justify-center font-semibold text-[13px] text-[var(--sb-text-primary)]">
                         {card.issuer.substring(0, 2)}
                       </div>
                       <div>
-                        <div className="text-[14px] font-semibold text-slate-900">
+                        <div className="text-[14px] font-semibold text-[var(--sb-text-primary)]">
                           {card.issuer} {card.card_name}
                         </div>
-                        <div className="text-[12px] font-normal text-slate-500 mt-0.5">
+                        <div className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-0.5">
                           Due: {card.bill_due_date} {card.last_4_digits ? `· •••• ${card.last_4_digits}` : ''}
                         </div>
                       </div>
@@ -696,8 +696,8 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
                     {/* PDF Upload Controls */}
                     <div className="flex flex-1 sm:justify-end items-center gap-2.5 sm:gap-3 min-w-0">
-                      <label className="flex-1 sm:flex-initial min-w-0 flex items-center gap-2 px-3.5 py-2 border border-[#CBD5E1] hover:border-[#94A3B8] rounded-lg text-[13px] font-medium text-slate-700 cursor-pointer bg-white transition-colors sm:max-w-xs truncate shadow-2xs">
-                        <FileUp className="w-4 h-4 text-slate-400 shrink-0" />
+                      <label className="flex-1 sm:flex-initial min-w-0 flex items-center gap-2 px-3.5 py-2 border border-[var(--sb-border)] hover:border-[var(--sb-text-muted)] rounded-lg text-[13px] font-medium text-[var(--sb-text-primary)] cursor-pointer bg-white transition-colors sm:max-w-xs truncate shadow-2xs">
+                        <FileUp className="w-4 h-4 text-[var(--sb-text-muted)] shrink-0" />
                         <span className="truncate">
                           {file ? file.name : 'Choose PDF'}
                         </span>
@@ -712,7 +712,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                       <button
                         onClick={() => handleSortClick(card)}
                         disabled={!file || isProcessing}
-                        className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-40 rounded-lg transition-colors shadow-xs shrink-0 flex items-center gap-2"
+                        className="px-4 py-2 text-[14px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-40 rounded-lg transition-colors shadow-xs shrink-0 flex items-center gap-2"
                       >
                         {isProcessing ? (
                           <>
@@ -753,7 +753,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                         <button
                           onClick={() => handleSortClick(card)}
                           disabled={!cardPasswords[card.id]?.trim() || isProcessing}
-                          className="px-3 py-1.5 text-[13px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-40 rounded-lg shrink-0"
+                          className="px-3 py-1.5 text-[13px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-40 rounded-lg shrink-0"
                         >
                           Unlock
                         </button>
@@ -775,23 +775,23 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
       </div>
 
       {/* SECTION 2: Combined Transactions Table */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs space-y-0">
+      <div className="bg-white rounded-xl border border-[var(--sb-border)] overflow-hidden shadow-xs space-y-0">
         {/* Table Header & Controls Bar */}
-        <div className="p-5 border-b border-[#C1CDDC] space-y-4">
+        <div className="p-5 border-b border-[var(--sb-border)] space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
-                <h3 className="text-[18px] font-semibold text-slate-900 tracking-tight">
+                <h3 className="text-[18px] font-semibold text-[var(--sb-text-primary)] tracking-tight">
                   Combined Transaction Table
                 </h3>
-                <span className="text-[12px] text-slate-700 font-semibold bg-slate-100 px-2.5 py-0.5 rounded-md">
+                <span className="text-[12px] text-[var(--sb-text-primary)] font-semibold bg-[var(--sb-sidebar)] px-2.5 py-0.5 rounded-md">
                   {selectedMonth === 'all' ? 'All Months' : formatBillingMonth(selectedMonth)}
                 </span>
-                <span className="text-[12px] text-slate-600 font-medium bg-slate-100 px-2 py-0.5 rounded-md">
+                <span className="text-[12px] text-[var(--sb-text-secondary)] font-medium bg-[var(--sb-sidebar)] px-2 py-0.5 rounded-md">
                   {processedTransactions.length} debits
                 </span>
               </div>
-              <p className="text-[12px] font-normal text-slate-500 mt-1">
+              <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-1">
                 Scoped to the header billing month. Every imported statement transaction inherits its parent statement&apos;s billing month.
               </p>
             </div>
@@ -810,7 +810,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   setManualError('');
                   setIsAddManualModalOpen(true);
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[14px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 transition-colors"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[14px] font-medium text-[var(--sb-text-primary)] bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)]/80 transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add Row</span>
@@ -837,22 +837,22 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
           {/* Filters Bar */}
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-2 text-[13px]">
             <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-[var(--sb-text-muted)] absolute left-3 top-2.5" />
               <input
                 type="text"
                 placeholder="Search transaction or date..."
                 value={filterDateSearch}
                 onChange={(e) => setFilterDateSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-normal focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                className="w-full pl-9 pr-3 py-1.5 border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg text-[13px] font-normal focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
               />
             </div>
 
             <div className="flex items-center gap-2 flex-1 sm:flex-initial min-w-[140px]">
-              <span className="text-slate-600 font-medium text-[13px] shrink-0">Card:</span>
+              <span className="text-[var(--sb-text-secondary)] font-medium text-[13px] shrink-0">Card:</span>
               <select
                 value={filterCard}
                 onChange={(e) => setFilterCard(e.target.value)}
-                className="w-full sm:w-auto px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                className="w-full sm:w-auto px-3 py-1.5 border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
               >
                 <option value="all">All Cards</option>
                 {cards.map((c) => (
@@ -864,11 +864,11 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-1 sm:flex-initial min-w-[150px]">
-              <span className="text-slate-600 font-medium text-[13px] shrink-0">Person:</span>
+              <span className="text-[var(--sb-text-secondary)] font-medium text-[13px] shrink-0">Person:</span>
               <select
                 value={filterPerson}
                 onChange={(e) => setFilterPerson(e.target.value)}
-                className="w-full sm:w-auto px-3 py-1.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                className="w-full sm:w-auto px-3 py-1.5 border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg text-[13px] font-normal bg-white focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
               >
                 <option value="all">All (Assigned & Empty)</option>
                 <option value="unassigned">Unassigned Only</option>
@@ -880,7 +880,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               </select>
             </div>
 
-            <div className="w-full sm:w-auto sm:ml-auto text-center sm:text-left text-[13px] font-semibold text-slate-900 bg-slate-50 px-3.5 py-1.5 rounded-lg border border-[#CBD5E1] whitespace-nowrap shrink-0 tabular-nums">
+            <div className="w-full sm:w-auto sm:ml-auto text-center sm:text-left text-[13px] font-semibold text-[var(--sb-text-primary)] bg-[var(--sb-elevated)] px-3.5 py-1.5 rounded-lg border border-[var(--sb-border)] whitespace-nowrap shrink-0 tabular-nums">
               Total: {formatCurrency(totalFilteredAmount)}
             </div>
           </div>
@@ -889,20 +889,20 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
         {/* Combined Table Content */}
         {monthTransactions.length === 0 ? (
           <div className="p-12 text-center">
-            <FileSpreadsheet className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-            <h4 className="text-[16px] font-semibold text-slate-800">
+            <FileSpreadsheet className="w-10 h-10 text-[var(--sb-border-strong)] mx-auto mb-3" />
+            <h4 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">
               {selectedMonth === 'all'
                 ? 'No transactions sorted yet'
                 : `No transactions recorded for ${formatBillingMonth(selectedMonth)}`}
             </h4>
-            <p className="text-[13px] font-normal text-slate-500 mt-1 max-w-md mx-auto">
+            <p className="text-[13px] font-normal text-[var(--sb-text-secondary)] mt-1 max-w-md mx-auto">
               {selectedMonth === 'all'
                 ? 'Choose a PDF statement above and click Sort to extract debit transactions, or add rows manually.'
                 : 'Upload a statement whose billing cycle starts in this month, or switch the global billing month selector in the header.'}
             </p>
           </div>
         ) : processedTransactions.length === 0 ? (
-          <div className="p-8 text-center text-[13px] font-normal text-slate-500">
+          <div className="p-8 text-center text-[13px] font-normal text-[var(--sb-text-secondary)]">
             No transactions match the selected filters.
           </div>
         ) : (
@@ -918,26 +918,26 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 <col className="w-[48px]" />
               </colgroup>
               <thead>
-                <tr className="bg-slate-50/70 border-b border-[#C1CDDC] text-slate-600 font-semibold text-[13px] select-none">
+                <tr className="bg-[var(--sb-elevated)]/70 border-b border-[var(--sb-border)] text-[var(--sb-text-secondary)] font-semibold text-[13px] select-none">
                   <th className="py-3 px-2.5 text-center font-semibold whitespace-nowrap">
                     Sl No
                   </th>
                   <th
                     onClick={() => toggleSort('date')}
-                    className="py-3 px-3 cursor-pointer hover:text-slate-900 transition-colors font-semibold whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer hover:text-[var(--sb-text-primary)] transition-colors font-semibold whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1">
                       <span>Date</span>
-                      <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                      <ArrowUpDown className="w-3 h-3 text-[var(--sb-text-muted)] shrink-0" />
                     </div>
                   </th>
                   <th
                     onClick={() => toggleSort('card')}
-                    className="py-3 px-3 cursor-pointer hover:text-slate-900 transition-colors font-semibold whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer hover:text-[var(--sb-text-primary)] transition-colors font-semibold whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1">
                       <span>Card Name</span>
-                      <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                      <ArrowUpDown className="w-3 h-3 text-[var(--sb-text-muted)] shrink-0" />
                     </div>
                   </th>
                   <th className="py-3 px-3.5 font-semibold whitespace-nowrap">
@@ -945,47 +945,47 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   </th>
                   <th
                     onClick={() => toggleSort('amount')}
-                    className="py-3 px-3 text-right cursor-pointer hover:text-slate-900 transition-colors font-semibold whitespace-nowrap"
+                    className="py-3 px-3 text-right cursor-pointer hover:text-[var(--sb-text-primary)] transition-colors font-semibold whitespace-nowrap"
                   >
                     <div className="flex items-center justify-end gap-1">
                       <span>Amount (Debit / DR)</span>
-                      <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                      <ArrowUpDown className="w-3 h-3 text-[var(--sb-text-muted)] shrink-0" />
                     </div>
                   </th>
                   <th
                     onClick={() => toggleSort('person')}
-                    className="py-3 px-3 cursor-pointer hover:text-slate-900 transition-colors font-semibold whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer hover:text-[var(--sb-text-primary)] transition-colors font-semibold whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1">
                       <span>Cost To</span>
-                      <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                      <ArrowUpDown className="w-3 h-3 text-[var(--sb-text-muted)] shrink-0" />
                     </div>
                   </th>
                   <th className="py-3 px-2 text-center whitespace-nowrap"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#D8E0EA] text-[13px] text-slate-700 font-normal">
+              <tbody className="divide-y divide-[var(--sb-border-subtle)] text-[13px] text-[var(--sb-text-primary)] font-normal">
                 {processedTransactions.map((tx, idx) => (
-                  <tr key={tx.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-2.5 text-center text-slate-400 font-normal whitespace-nowrap align-middle tabular-nums">
+                  <tr key={tx.id} className="hover:bg-[var(--sb-elevated)]/60 transition-colors">
+                    <td className="py-3 px-2.5 text-center text-[var(--sb-text-muted)] font-normal whitespace-nowrap align-middle tabular-nums">
                       {idx + 1}
                     </td>
-                    <td className="py-3 px-3 text-slate-600 whitespace-nowrap font-normal align-middle tabular-nums">
+                    <td className="py-3 px-3 text-[var(--sb-text-secondary)] whitespace-nowrap font-normal align-middle tabular-nums">
                       {tx.date}
                     </td>
                     <td
-                      className="py-3 px-3 font-medium text-slate-900 truncate align-middle"
+                      className="py-3 px-3 font-medium text-[var(--sb-text-primary)] truncate align-middle"
                       title={tx.card_name}
                     >
                       {tx.card_name}
                     </td>
                     <td
-                      className="py-3 px-3.5 text-slate-800 font-normal truncate align-middle"
+                      className="py-3 px-3.5 text-[var(--sb-text-primary)] font-normal truncate align-middle"
                       title={tx.description}
                     >
                       {tx.description}
                     </td>
-                    <td className="py-3 px-3 text-right font-semibold text-slate-900 whitespace-nowrap align-middle tabular-nums">
+                    <td className="py-3 px-3 text-right font-semibold text-[var(--sb-text-primary)] whitespace-nowrap align-middle tabular-nums">
                       {formatCurrency(tx.amount)}
                     </td>
                     <td className="py-3 px-3 align-middle">
@@ -993,9 +993,9 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                         <select
                           value={tx.cost_to_person_id || ''}
                           onChange={(e) => handleAssignmentChange(tx.id, e.target.value)}
-                          className={`w-full appearance-none truncate py-1.5 pl-2.5 pr-7 border rounded-lg text-[13px] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition-colors cursor-pointer ${
+                          className={`w-full appearance-none truncate py-1.5 pl-2.5 pr-7 border rounded-lg text-[13px] focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)] transition-colors cursor-pointer ${
                             tx.cost_to_person_id
-                              ? 'bg-white border-[#B8C5D6] hover:border-[#94A3B8] font-medium text-slate-900'
+                              ? 'bg-white border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] font-medium text-[var(--sb-text-primary)]'
                               : 'bg-amber-50/60 border-amber-300 text-amber-800 font-medium'
                           }`}
                         >
@@ -1008,16 +1008,16 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                         </select>
                         <ChevronDown
                           className={`w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 ${
-                            tx.cost_to_person_id ? 'text-slate-500' : 'text-amber-700'
+                            tx.cost_to_person_id ? 'text-[var(--sb-text-secondary)]' : 'text-amber-700'
                           }`}
                         />
                       </div>
                       {tx.cost_to_person_id && tx.payment_status && tx.payment_status !== 'pending' && (
                         <div className="mt-1 pl-0.5 text-[11px] font-semibold leading-none">
                           {tx.payment_status === 'paid' ? (
-                            <span className="text-emerald-700">Paid</span>
+                            <span className="text-[var(--sb-accent)]">Paid</span>
                           ) : tx.payment_status === 'pending_approval' ? (
-                            <span className="text-[#2563EB]">Awaiting Approval</span>
+                            <span className="text-[var(--sb-accent)]">Awaiting Approval</span>
                           ) : (
                             <span className="text-rose-700">Rejected</span>
                           )}
@@ -1027,7 +1027,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     <td className="py-3 px-2 text-center align-middle whitespace-nowrap">
                       <button
                         onClick={() => onDeleteTransaction(tx.id)}
-                        className="inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                        className="inline-flex items-center justify-center p-1.5 text-[var(--sb-text-muted)] hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
                         title="Delete transaction"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1043,29 +1043,29 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
       {/* MODAL 1: Extracted Transactions Review Modal */}
       {reviewModalData && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-3xl w-full shadow-2xl flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 bg-[var(--sb-text-primary)]/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 max-w-3xl w-full shadow-2xl flex flex-col max-h-[90vh]">
             {/* Modal Header */}
-            <div className="border-b border-[#D8E0EA] pb-3">
+            <div className="border-b border-[var(--sb-border-subtle)] pb-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-[16px] font-semibold text-slate-900">
+                  <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">
                     Review Extracted Debits: {reviewModalData.card.issuer} {reviewModalData.card.card_name}
                   </h3>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-[12px] font-normal text-slate-500">
-                      File: <span className="font-medium text-slate-700">{reviewModalData.file.name}</span>
+                    <span className="text-[12px] font-normal text-[var(--sb-text-secondary)]">
+                      File: <span className="font-medium text-[var(--sb-text-primary)]">{reviewModalData.file.name}</span>
                     </span>
-                    <span className="text-slate-300">•</span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                      <ShieldCheck className="w-3 h-3 text-slate-500" />
+                    <span className="text-[var(--sb-border-strong)]">•</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--sb-text-secondary)] bg-[var(--sb-sidebar)] px-2 py-0.5 rounded">
+                      <ShieldCheck className="w-3 h-3 text-[var(--sb-text-secondary)]" />
                       Detected: {reviewModalData.analysis.detectedBank}
                     </span>
                   </div>
                 </div>
                 <button
                   onClick={() => setReviewModalData(null)}
-                  className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
+                  className="p-1 text-[var(--sb-text-muted)] hover:text-[var(--sb-text-secondary)] rounded-md"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1082,17 +1082,17 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               )}
 
               {/* Billing Month & Cycle Metadata Confirmation Panel */}
-              <div className="mt-3 p-3.5 bg-slate-50 border border-[#CBD5E1] rounded-lg space-y-3">
+              <div className="mt-3 p-3.5 bg-[var(--sb-elevated)] border border-[var(--sb-border)] rounded-lg space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[12px] font-semibold text-slate-800">
+                  <div className="text-[12px] font-semibold text-[var(--sb-text-primary)]">
                     Billing Month Confirmation (Applied to Parent Bill & All Transactions)
                   </div>
                   <span
                     className={`text-[11px] font-medium px-2 py-0.5 rounded ${
                       reviewModalData.suggestionConfidence === 'high'
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        ? 'bg-[var(--sb-selected)] text-[var(--sb-accent)] border border-[var(--sb-selected-border)]'
                         : reviewModalData.suggestionConfidence === 'medium'
-                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        ? 'bg-[var(--sb-selected)] text-[var(--sb-accent)] border border-[var(--sb-selected-border)]'
                         : 'bg-amber-50 text-amber-800 border border-amber-200'
                     }`}
                   >
@@ -1101,19 +1101,19 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                       : `${reviewModalData.suggestionConfidence.toUpperCase()} confidence`}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-600">{reviewModalData.suggestionReason}</p>
+                <p className="text-[11px] text-[var(--sb-text-secondary)]">{reviewModalData.suggestionReason}</p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Billing Month *</label>
+                    <label className="block font-medium text-[var(--sb-text-primary)] mb-1">Billing Month *</label>
                     <select
                       value={reviewModalData.billingMonth}
                       onChange={(e) => {
                         setReviewError('');
                         setReviewModalData({ ...reviewModalData, billingMonth: e.target.value });
                       }}
-                      className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] ${
-                        !reviewModalData.billingMonth ? 'border-amber-400 ring-1 ring-amber-200' : 'border-[#CBD5E1]'
+                      className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)] ${
+                        !reviewModalData.billingMonth ? 'border-amber-400 ring-1 ring-amber-200' : 'border-[var(--sb-border)]'
                       }`}
                     >
                       <option value="">— Select Billing Month —</option>
@@ -1125,53 +1125,53 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Cycle Start Date</label>
+                    <label className="block font-medium text-[var(--sb-text-primary)] mb-1">Cycle Start Date</label>
                     <input
                       type="date"
                       value={reviewModalData.cycleStart}
                       onChange={(e) => setReviewModalData({ ...reviewModalData, cycleStart: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-[12px]"
+                      className="w-full px-2.5 py-1.5 rounded-md border border-[var(--sb-border)] bg-white text-[12px]"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Cycle End Date</label>
+                    <label className="block font-medium text-[var(--sb-text-primary)] mb-1">Cycle End Date</label>
                     <input
                       type="date"
                       value={reviewModalData.cycleEnd}
                       onChange={(e) => setReviewModalData({ ...reviewModalData, cycleEnd: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-[12px]"
+                      className="w-full px-2.5 py-1.5 rounded-md border border-[var(--sb-border)] bg-white text-[12px]"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Statement Date</label>
+                    <label className="block font-medium text-[var(--sb-text-primary)] mb-1">Statement Date</label>
                     <input
                       type="date"
                       value={reviewModalData.statementDate}
                       onChange={(e) => setReviewModalData({ ...reviewModalData, statementDate: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-[12px]"
+                      className="w-full px-2.5 py-1.5 rounded-md border border-[var(--sb-border)] bg-white text-[12px]"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Payment Due Date</label>
+                    <label className="block font-medium text-[var(--sb-text-primary)] mb-1">Payment Due Date</label>
                     <input
                       type="date"
                       value={reviewModalData.dueDate}
                       onChange={(e) => setReviewModalData({ ...reviewModalData, dueDate: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-[12px]"
+                      className="w-full px-2.5 py-1.5 rounded-md border border-[var(--sb-border)] bg-white text-[12px]"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Bank Payable Amount (Optional)</label>
+                    <label className="block font-medium text-[var(--sb-text-primary)] mb-1">Bank Payable Amount (Optional)</label>
                     <input
                       type="number"
                       step="0.01"
                       placeholder="If different from debits"
                       value={reviewModalData.bankPayableAmount}
                       onChange={(e) => setReviewModalData({ ...reviewModalData, bankPayableAmount: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-[#CBD5E1] bg-white text-[12px]"
+                      className="w-full px-2.5 py-1.5 rounded-md border border-[var(--sb-border)] bg-white text-[12px]"
                     />
                   </div>
                 </div>
@@ -1211,7 +1211,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
             {/* Modal Body / Items List */}
             <div className="py-3 overflow-y-auto flex-1 space-y-2">
-              <div className="text-[13px] font-medium text-slate-600 mb-2 flex items-center justify-between">
+              <div className="text-[13px] font-medium text-[var(--sb-text-secondary)] mb-2 flex items-center justify-between">
                 <span>
                   Transactions ({reviewModalData.items.filter((i) => i.selected).length} of {reviewModalData.items.length} selected):
                 </span>
@@ -1219,7 +1219,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowDiagnostics((prev) => !prev)}
-                    className="text-slate-500 hover:text-slate-900 text-[12px] font-medium flex items-center gap-1"
+                    className="text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)] text-[12px] font-medium flex items-center gap-1"
                   >
                     <Info className="w-3.5 h-3.5" />
                     <span>{showDiagnostics ? 'Hide Diagnostics' : 'Why these rows?'}</span>
@@ -1234,7 +1234,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                         items: reviewModalData.items.map((i) => ({ ...i, selected: !allSelected })),
                       });
                     }}
-                    className="text-slate-600 hover:text-slate-900 text-[12px] font-medium"
+                    className="text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)] text-[12px] font-medium"
                   >
                     Toggle All
                   </button>
@@ -1243,37 +1243,37 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
               {/* Collapsible Diagnostics Panel */}
               {showDiagnostics && reviewModalData.analysis.diagnostics && (
-                <div className="p-3 bg-slate-50 border border-[#CBD5E1] rounded-lg text-[12px] text-slate-600 space-y-1.5 animate-fadeIn">
-                  <div className="font-semibold text-slate-800 flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-blue-600" />
+                <div className="p-3 bg-[var(--sb-elevated)] border border-[var(--sb-border)] rounded-lg text-[12px] text-[var(--sb-text-secondary)] space-y-1.5 animate-fadeIn">
+                  <div className="font-semibold text-[var(--sb-text-primary)] flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
                     <span>Parser Engine Diagnostics</span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px]">
-                    <div className="bg-white p-1.5 rounded border border-[#CBD5E1]">
-                      <div className="text-slate-400">Pages Scanned</div>
-                      <div className="font-semibold text-slate-800">{reviewModalData.analysis.diagnostics.pages}</div>
+                    <div className="bg-white p-1.5 rounded border border-[var(--sb-border)]">
+                      <div className="text-[var(--sb-text-muted)]">Pages Scanned</div>
+                      <div className="font-semibold text-[var(--sb-text-primary)]">{reviewModalData.analysis.diagnostics.pages}</div>
                     </div>
-                    <div className="bg-white p-1.5 rounded border border-[#CBD5E1]">
-                      <div className="text-slate-400">Text Items</div>
-                      <div className="font-semibold text-slate-800">{reviewModalData.analysis.diagnostics.textItems}</div>
+                    <div className="bg-white p-1.5 rounded border border-[var(--sb-border)]">
+                      <div className="text-[var(--sb-text-muted)]">Text Items</div>
+                      <div className="font-semibold text-[var(--sb-text-primary)]">{reviewModalData.analysis.diagnostics.textItems}</div>
                     </div>
-                    <div className="bg-white p-1.5 rounded border border-[#CBD5E1]">
-                      <div className="text-slate-400">Tables Found</div>
-                      <div className="font-semibold text-slate-800">{reviewModalData.analysis.diagnostics.tables.length}</div>
+                    <div className="bg-white p-1.5 rounded border border-[var(--sb-border)]">
+                      <div className="text-[var(--sb-text-muted)]">Tables Found</div>
+                      <div className="font-semibold text-[var(--sb-text-primary)]">{reviewModalData.analysis.diagnostics.tables.length}</div>
                     </div>
-                    <div className="bg-white p-1.5 rounded border border-[#CBD5E1]">
-                      <div className="text-slate-400">Bank Detected</div>
-                      <div className="font-semibold text-slate-800 truncate">{reviewModalData.analysis.detectedBank}</div>
+                    <div className="bg-white p-1.5 rounded border border-[var(--sb-border)]">
+                      <div className="text-[var(--sb-text-muted)]">Bank Detected</div>
+                      <div className="font-semibold text-[var(--sb-text-primary)] truncate">{reviewModalData.analysis.detectedBank}</div>
                     </div>
                   </div>
                   {Object.keys(reviewModalData.analysis.diagnostics.skipped || {}).length > 0 && (
-                    <div className="text-[11px] text-slate-500 pt-1">
+                    <div className="text-[11px] text-[var(--sb-text-secondary)] pt-1">
                       <strong>Exclusions: </strong>
                       {Object.entries(reviewModalData.analysis.diagnostics.skipped).map(([reason, count]) => `${reason} (${count})`).join(', ')}
                     </div>
                   )}
                   {reviewModalData.analysis.diagnostics.notes.length > 0 && (
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-[var(--sb-text-secondary)]">
                       <strong>Notes: </strong>
                       {reviewModalData.analysis.diagnostics.notes.join(' | ')}
                     </div>
@@ -1282,12 +1282,12 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               )}
 
               {/* Transactions List */}
-              <div className="border border-[#CBD5E1] rounded-lg divide-y divide-[#D8E0EA] overflow-hidden text-[13px]">
+              <div className="border border-[var(--sb-border)] rounded-lg divide-y divide-[var(--sb-border-subtle)] overflow-hidden text-[13px]">
                 {reviewModalData.items.map((item, idx) => (
                   <div
                     key={item.id}
-                    className={`p-2.5 flex items-center gap-2.5 hover:bg-slate-50 transition-colors ${
-                      !item.selected ? 'opacity-60 bg-slate-50/40' : ''
+                    className={`p-2.5 flex items-center gap-2.5 hover:bg-[var(--sb-elevated)] transition-colors ${
+                      !item.selected ? 'opacity-60 bg-[var(--sb-elevated)]/40' : ''
                     }`}
                   >
                     {/* Selection Checkbox */}
@@ -1303,11 +1303,11 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                           ),
                         });
                       }}
-                      className="rounded border-[#B8C5D6] hover:border-[#94A3B8] text-[#2563EB] focus:ring-[#2563EB] shrink-0"
+                      className="rounded border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] text-[var(--sb-accent)] focus:ring-[var(--sb-accent)] shrink-0"
                     />
 
                     {/* Date */}
-                    <span className="text-slate-500 text-[12px] w-24 shrink-0 font-normal">
+                    <span className="text-[var(--sb-text-secondary)] text-[12px] w-24 shrink-0 font-normal">
                       {item.date}
                     </span>
 
@@ -1325,13 +1325,13 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                             ),
                           });
                         }}
-                        className="w-full px-2 py-1 text-[13px] font-normal border border-transparent hover:border-[#B8C5D6] hover:border-[#94A3B8] focus:border-slate-400 focus:bg-white rounded transition-colors truncate"
+                        className="w-full px-2 py-1 text-[13px] font-normal border border-transparent hover:border-[var(--sb-border-hover)] focus:border-[var(--sb-text-muted)] focus:bg-white rounded transition-colors truncate"
                         title={item.description}
                       />
 
                       {/* Non-spend Badge */}
                       {item.nonSpend && (
-                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 uppercase tracking-wider">
+                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--sb-sidebar)] text-[var(--sb-text-secondary)] uppercase tracking-wider">
                           Not a spend
                         </span>
                       )}
@@ -1345,7 +1345,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
                       {/* Credit Badge */}
                       {item.type === 'CR' && (
-                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-100 text-emerald-800 uppercase tracking-wider">
+                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#E0E2FF] text-[var(--sb-accent-deep)] uppercase tracking-wider">
                           Credit
                         </span>
                       )}
@@ -1363,7 +1363,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
                     {/* Inline Editable Amount */}
                     <div className="shrink-0 flex items-center gap-1">
-                      <span className="text-slate-400 text-[12px]">₹</span>
+                      <span className="text-[var(--sb-text-muted)] text-[12px]">₹</span>
                       <input
                         type="number"
                         step="0.01"
@@ -1377,7 +1377,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                             ),
                           });
                         }}
-                        className="w-24 text-right px-1.5 py-1 text-[13px] font-semibold text-slate-900 border border-transparent hover:border-[#B8C5D6] hover:border-[#94A3B8] focus:border-slate-400 focus:bg-white rounded transition-colors"
+                        className="w-24 text-right px-1.5 py-1 text-[13px] font-semibold text-[var(--sb-text-primary)] border border-transparent hover:border-[var(--sb-border-hover)] focus:border-[var(--sb-text-muted)] focus:bg-white rounded transition-colors"
                         title="Click to edit amount"
                       />
                     </div>
@@ -1391,7 +1391,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                           items: reviewModalData.items.filter((_, i) => i !== idx),
                         });
                       }}
-                      className="text-slate-400 hover:text-rose-600 p-1 text-[11px] rounded"
+                      className="text-[var(--sb-text-muted)] hover:text-rose-600 p-1 text-[11px] rounded"
                       title="Remove row"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1402,11 +1402,11 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
             </div>
 
             {/* Reconciliation Note Footer & Action Buttons */}
-            <div className="pt-3 border-t border-[#D8E0EA] space-y-3">
+            <div className="pt-3 border-t border-[var(--sb-border-subtle)] space-y-3">
               {/* Reconciliation Note Footer under Total Debit Amount */}
               {reviewModalData.analysis.reconciliation.matched ? (
-                <div className="text-[12px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <div className="text-[12px] font-medium text-[var(--sb-accent)] bg-[var(--sb-selected)] border border-[var(--sb-selected-border)] px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[var(--sb-accent)] shrink-0" />
                   <span>
                     Statement says ₹{reviewModalData.analysis.reconciliation.statementTotal?.toFixed(2)} ✓ matches
                   </span>
@@ -1420,9 +1420,9 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
               {/* Bottom Buttons */}
               <div className="flex items-center justify-between">
-                <div className="text-[13px] font-medium text-slate-700">
+                <div className="text-[13px] font-medium text-[var(--sb-text-primary)]">
                   Total Debit Amount:{' '}
-                  <span className="font-semibold text-slate-900">
+                  <span className="font-semibold text-[var(--sb-text-primary)]">
                     {formatCurrency(
                       reviewModalData.items
                         .filter((i) => i.selected)
@@ -1434,7 +1434,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setReviewModalData(null)}
-                    className="px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                    className="px-4 py-2 text-[14px] font-medium text-[var(--sb-text-secondary)] hover:bg-[var(--sb-sidebar)] rounded-lg transition-colors"
                   >
                     Cancel
                   </button>
@@ -1442,7 +1442,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     type="button"
                     disabled={isImporting}
                     onClick={handleCommitExtracted}
-                    className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+                    className="flex items-center gap-1.5 px-4 py-2 text-[14px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors shadow-xs"
                   >
                     <Check className="w-4 h-4" />
                     <span>{isImporting ? 'Saving Atomically...' : 'Confirm & Import Statement'}</span>
@@ -1456,18 +1456,18 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
       {/* MODAL 2: Paste Statement Text fallback */}
       {pasteMode && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-lg w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#D8E0EA] pb-3">
-              <h3 className="text-[16px] font-semibold text-slate-900">Paste Statement Text</h3>
+        <div className="fixed inset-0 bg-[var(--sb-text-primary)]/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 max-w-lg w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[var(--sb-border-subtle)] pb-3">
+              <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">Paste Statement Text</h3>
               <button
                 onClick={() => setPasteMode(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
+                className="p-1 text-[var(--sb-text-muted)] hover:text-[var(--sb-text-secondary)] rounded-md"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-[13px] font-normal text-slate-500 leading-relaxed">
+            <p className="text-[13px] font-normal text-[var(--sb-text-secondary)] leading-relaxed">
               If your bank PDF is password-locked or non-standard, open it in your PDF viewer, copy the transaction lines, and paste them here:
             </p>
             <textarea
@@ -1475,19 +1475,19 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
               placeholder="Example:&#10;14/10/2026 SWIGGY BANGALORE 1,420.50&#10;16/10/2026 AMAZON INDIA 18,580.00 DR&#10;17/10/2026 BLINKIT GROCERY 2,340.00"
-              className="w-full p-3 text-[13px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] leading-relaxed"
+              className="w-full p-3 text-[13px] font-normal border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)] leading-relaxed"
             />
             <div className="flex justify-end gap-2.5">
               <button
                 onClick={() => setPasteMode(false)}
-                className="px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                className="px-4 py-2 text-[14px] font-medium text-[var(--sb-text-secondary)] hover:bg-[var(--sb-sidebar)] rounded-lg"
               >
                 Cancel
               </button>
               <button
                 onClick={handleParsePastedText}
                 disabled={!pastedText.trim()}
-                className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg shadow-xs"
+                className="px-4 py-2 text-[14px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg shadow-xs"
               >
                 Parse Debit Transactions
               </button>
@@ -1498,13 +1498,13 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
       {/* MODAL 3: Manual Add Row Modal */}
       {isAddManualModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-md w-full shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#D8E0EA] pb-3">
-              <h3 className="text-[16px] font-semibold text-slate-900">Add Manual Transaction</h3>
+        <div className="fixed inset-0 bg-[var(--sb-text-primary)]/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 max-w-md w-full shadow-xl">
+            <div className="flex items-center justify-between border-b border-[var(--sb-border-subtle)] pb-3">
+              <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">Add Manual Transaction</h3>
               <button
                 onClick={() => setIsAddManualModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
+                className="p-1 text-[var(--sb-text-muted)] hover:text-[var(--sb-text-secondary)] rounded-md"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1517,7 +1517,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 </div>
               )}
               <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
                   Credit Card *
                 </label>
                 <select
@@ -1530,7 +1530,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     if (derived) setManualBillingMonth(derived);
                   }}
                   required
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] bg-white"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)] bg-white"
                 >
                   {cards.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1542,7 +1542,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                  <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
                     Transaction Date *
                   </label>
                   <input
@@ -1556,11 +1556,11 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                       if (derived) setManualBillingMonth(derived);
                     }}
                     required
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                  <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
                     Amount (Debit) *
                   </label>
                   <input
@@ -1570,20 +1570,20 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     onChange={(e) => setManualAmount(e.target.value)}
                     placeholder="e.g. 1500.00"
                     required
-                    className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2 text-[14px] font-normal border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
                   Billing Month *
                 </label>
                 <select
                   value={manualBillingMonth}
                   onChange={(e) => setManualBillingMonth(e.target.value)}
                   required
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] bg-white"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)] bg-white"
                 >
                   {billingMonthChoices.map((m) => (
                     <option key={m} value={m}>
@@ -1591,13 +1591,13 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                     </option>
                   ))}
                 </select>
-                <p className="text-[11px] text-slate-500 mt-1">
+                <p className="text-[11px] text-[var(--sb-text-secondary)] mt-1">
                   Auto-selected from card&apos;s billing cycle start day. Change only if needed.
                 </p>
               </div>
 
               <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
                   Transaction Details *
                 </label>
                 <input
@@ -1606,18 +1606,18 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                   onChange={(e) => setManualDesc(e.target.value)}
                   placeholder="e.g. Swiggy Food Order / Uber Ride"
                   required
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5">
                   Cost To (Optional)
                 </label>
                 <select
                   value={manualCostTo}
                   onChange={(e) => setManualCostTo(e.target.value)}
-                  className="w-full px-3 py-2 text-[14px] font-normal border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] bg-white"
+                  className="w-full px-3 py-2 text-[14px] font-normal border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/20 focus:border-[var(--sb-accent)] bg-white"
                 >
                   <option value="">— Unassigned —</option>
                   {people.map((p) => (
@@ -1628,17 +1628,17 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 </select>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#D8E0EA]">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[var(--sb-border-subtle)]">
                 <button
                   type="button"
                   onClick={() => setIsAddManualModalOpen(false)}
-                  className="px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                  className="px-4 py-2 text-[14px] font-medium text-[var(--sb-text-secondary)] hover:bg-[var(--sb-sidebar)] rounded-lg transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-[14px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg shadow-xs transition-colors"
+                  className="px-4 py-2 text-[14px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] rounded-lg shadow-xs transition-colors"
                 >
                   Add Transaction
                 </button>
@@ -1650,16 +1650,16 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
 
       {/* MODAL 4: Scoped Clear (Month / Statement Bill) with Impact Preview */}
       {isClearModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl border border-[#CBD5E1] p-6 max-w-md w-full shadow-xl space-y-4">
-            <h3 className="text-[16px] font-semibold text-slate-900">Remove Scoped Records</h3>
-            <p className="text-[12px] text-slate-600 leading-relaxed">
+        <div className="fixed inset-0 bg-[var(--sb-text-primary)]/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl border border-[var(--sb-border)] p-6 max-w-md w-full shadow-xl space-y-4">
+            <h3 className="text-[16px] font-semibold text-[var(--sb-text-primary)]">Remove Scoped Records</h3>
+            <p className="text-[12px] text-[var(--sb-text-secondary)] leading-relaxed">
               Global history wipe is disabled to protect historical records. Select a specific billing month or uploaded statement to remove.
             </p>
 
             <div className="space-y-2.5 text-[13px]">
               {isValidStatementMonth(selectedMonth) && (
-                <label className="flex items-center gap-2 p-2.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg cursor-pointer hover:bg-slate-50">
+                <label className="flex items-center gap-2 p-2.5 border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg cursor-pointer hover:bg-[var(--sb-elevated)]">
                   <input
                     type="radio"
                     name="clearScope"
@@ -1670,7 +1670,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                 </label>
               )}
               {(monthBills.length > 0 || uploadedBills.length > 0) && (
-                <label className="flex items-start gap-2 p-2.5 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg cursor-pointer hover:bg-slate-50">
+                <label className="flex items-start gap-2 p-2.5 border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg cursor-pointer hover:bg-[var(--sb-elevated)]">
                   <input
                     type="radio"
                     name="clearScope"
@@ -1686,7 +1686,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
                         setClearScope('bill');
                         setClearBillId(e.target.value);
                       }}
-                      className="w-full px-2 py-1 text-[12px] border border-[#CBD5E1] rounded bg-white"
+                      className="w-full px-2 py-1 text-[12px] border border-[var(--sb-border)] rounded bg-white"
                     >
                       {(monthBills.length > 0 ? monthBills : uploadedBills).map((b) => (
                         <option key={b.id} value={b.id}>
@@ -1699,8 +1699,8 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               )}
             </div>
 
-            <div className="p-3 bg-slate-50 border border-[#CBD5E1] rounded-lg text-[12px] text-slate-700 space-y-1">
-              <div className="font-semibold text-slate-900">Impact Preview</div>
+            <div className="p-3 bg-[var(--sb-elevated)] border border-[var(--sb-border)] rounded-lg text-[12px] text-[var(--sb-text-primary)] space-y-1">
+              <div className="font-semibold text-[var(--sb-text-primary)]">Impact Preview</div>
               <div>Statements affected: <strong>{clearImpact.billCount}</strong></div>
               <div>Transactions affected: <strong>{clearImpact.txCount}</strong> ({formatCurrency(clearImpact.totalAmount)})</div>
               {clearImpact.settledCount > 0 && (
@@ -1732,7 +1732,7 @@ export const BillSortingView: React.FC<BillSortingViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsClearModalOpen(false)}
-                className="px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                className="px-4 py-2 text-[14px] font-medium text-[var(--sb-text-secondary)] hover:bg-[var(--sb-sidebar)] rounded-lg transition-colors"
               >
                 Cancel
               </button>

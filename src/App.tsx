@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, X } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -99,6 +100,7 @@ export default function App() {
     return saved && VALID_TABS.includes(saved) ? saved : 'dashboard';
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
 
   // Close mobile drawer on Escape
   useEffect(() => {
@@ -700,8 +702,8 @@ export default function App() {
   // =========================================================
   if (isRestoringSession) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4 text-slate-600 text-[13px]">
-        <div className="w-6 h-6 border-2 border-[#C1CDDC] border-t-slate-900 rounded-full animate-spin mb-3" />
+      <div className="min-h-screen bg-[#F5F6FA] flex flex-col justify-center items-center p-4 text-[#667085] text-[13px]">
+        <div className="w-6 h-6 border-2 border-[#E2E5ED] border-t-[#4F46E5] rounded-full animate-spin mb-3" />
         <span>Restoring your SplitBills session...</span>
       </div>
     );
@@ -766,7 +768,8 @@ export default function App() {
   // ROUTE 3: ADMIN WORKSPACE (FIXED SIDEBAR ON DESKTOP, DRAWER ON MOBILE/TABLET)
   // =========================================================
   return (
-    <div className="flex h-dvh overflow-hidden bg-slate-50 text-slate-900 font-sans antialiased">
+    <MotionConfig reducedMotion="user">
+    <div className="flex h-dvh overflow-hidden bg-[var(--sb-bg)] text-[var(--sb-text-primary)] font-sans antialiased">
       {/* Fixed Left Sidebar on Desktop, Slide-Out Drawer on Mobile/Tablet */}
       <Sidebar
         activeTab={activeTab}
@@ -780,6 +783,11 @@ export default function App() {
         pendingAlertsCount={pendingAlertsCount}
         adminEmail={adminEmail || appSettings.admin_email}
         onLogout={handleAdminLogout}
+        onOpenInsights={() => {
+          setActiveTab('dashboard');
+          setInsightsOpen(true);
+          setMobileMenuOpen(false);
+        }}
         isOpenMobile={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -840,12 +848,19 @@ export default function App() {
 
         <main className="flex-1 pb-12">
           {isLoading ? (
-            <div className="p-12 text-center text-[13px] font-normal text-slate-500">
-              <div className="w-5 h-5 border-2 border-[#C1CDDC] border-t-slate-800 rounded-full animate-spin mx-auto mb-3" />
+            <div className="p-12 text-center text-[13px] font-normal text-[#667085]">
+              <div className="w-5 h-5 border-2 border-[#E2E5ED] border-t-[#4F46E5] rounded-full animate-spin mx-auto mb-3" />
               <span>Loading live database workspace...</span>
             </div>
           ) : (
-            <>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
               {activeTab === 'dashboard' && (
                 <DashboardView
                   cards={cards}
@@ -861,6 +876,8 @@ export default function App() {
                   onSelectMonth={setSelectedMonth}
                   onNavigateTab={setActiveTab}
                   onSelectPersonForShare={(pid) => setSelectedSharePersonId(pid)}
+                  insightsOpen={insightsOpen}
+                  onSetInsightsOpen={setInsightsOpen}
                 />
               )}
 
@@ -991,7 +1008,8 @@ export default function App() {
                   adminToken={adminToken}
                 />
               )}
-            </>
+              </motion.div>
+            </AnimatePresence>
           )}
         </main>
       </div>
@@ -1002,5 +1020,6 @@ export default function App() {
         onClose={handleCloseInstructions}
       />
     </div>
+    </MotionConfig>
   );
 }

@@ -329,16 +329,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-center items-center p-4">
-      <div className="w-full max-w-md bg-white rounded-xl border border-[#CBD5E1] shadow-lg overflow-hidden">
+    <div className="min-h-screen bg-[var(--sb-bg)] flex flex-col justify-center items-center p-4">
+      <div className="w-full max-w-md bg-white rounded-xl border border-[var(--sb-border)] shadow-lg overflow-hidden">
         {/* Brand Header */}
-        <div className="px-5 sm:px-7 pt-6 sm:pt-7 pb-4 sm:pb-5 border-b border-[#D8E0EA] flex items-center justify-between">
+        <div className="px-5 sm:px-7 pt-6 sm:pt-7 pb-4 sm:pb-5 border-b border-[var(--sb-border-subtle)] flex items-center justify-between">
           <img
             src="/assets/aistudio/SplitBills_Receipt_Logo_f735dcb3.png"
             alt="SplitBills Logo"
             className="h-9 w-auto object-contain"
           />
-          <span className="text-[12px] font-medium text-slate-400">Secure Access</span>
+          <span className="text-[12px] font-medium text-[var(--sb-text-muted)]">Secure Access</span>
         </div>
 
         {sessionNotice && (
@@ -350,14 +350,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
         {/* Role Switcher */}
         <div className="px-5 sm:px-7 pt-4 sm:pt-5">
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[var(--sb-sidebar)] rounded-xl">
             <button
               type="button"
               onClick={() => setRoleTab('admin')}
               className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                 roleTab === 'admin'
-                  ? 'bg-white text-[#2563EB] shadow-xs'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
+                  ? 'bg-white text-[var(--sb-accent)] shadow-xs'
+                  : 'text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)]'
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
@@ -368,8 +368,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
               onClick={() => setRoleTab('member')}
               className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                 roleTab === 'member'
-                  ? 'bg-white text-[#2563EB] shadow-xs'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
+                  ? 'bg-white text-[var(--sb-accent)] shadow-xs'
+                  : 'text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)]'
               }`}
             >
               <UserCheck className="w-4 h-4" />
@@ -384,7 +384,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         {roleTab === 'admin' && (
           <div className="p-5 sm:p-7 pt-4 sm:pt-5 space-y-5">
             <div>
-              <h1 className="font-display text-[21px] font-extrabold text-[#0F172A] tracking-tight">
+              <h1 className="font-display text-[21px] font-semibold text-[var(--sb-text-primary)] tracking-tight">
                 {adminStatus?.needsSetup && adminStep === 'email'
                   ? 'Claim Admin Account'
                   : adminStep === 'email'
@@ -395,7 +395,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   ? 'Enroll Authenticator MFA'
                   : 'Verify Authenticator MFA'}
               </h1>
-              <p className="text-[13px] text-slate-500 mt-1 leading-relaxed">
+              <p className="text-[13px] text-[var(--sb-text-secondary)] mt-1 leading-relaxed">
                 {adminStep === 'email'
                   ? 'Passwordless Admin access: verify your Email OTP first, then enter your Authenticator MFA code.'
                   : adminStep === 'email_otp_verify'
@@ -416,7 +416,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             )}
 
             {adminInfo && (
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-[13px] text-blue-800">
+              <div className="p-3 bg-[var(--sb-selected)] border border-[var(--sb-selected-border)] rounded-lg text-[13px] text-[var(--sb-accent-deep)]">
                 {adminInfo}
               </div>
             )}
@@ -424,8 +424,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
             {adminStep === 'email' && (
               <form onSubmit={handleStartAdminLogin} className="space-y-4">
                 <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-slate-400" />
+                  <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
                     <span>Admin Email ID</span>
                   </label>
                   <input
@@ -435,7 +435,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     placeholder="admin@yourdomain.com"
                     required
                     autoFocus
-                    className="w-full px-3 py-2.5 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2.5 text-[14px] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/25 focus:border-[var(--sb-accent)]"
                   />
                 </div>
 
@@ -448,7 +448,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <button
                   type="submit"
                   disabled={adminLoading}
-                  className="w-full py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
+                  className="w-full py-2.5 text-[14px] font-semibold text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors"
                 >
                   {adminLoading
                     ? 'Starting Verification...'
@@ -464,8 +464,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
             {adminStep === 'email_otp_verify' && (
               <form onSubmit={handleVerifyEmailOtpStep} className="space-y-4">
                 <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-slate-400" />
+                  <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
                     <span>6-Digit Email OTP</span>
                   </label>
                   <input
@@ -477,7 +477,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     placeholder="e.g. 482910"
                     required
                     autoFocus
-                    className="w-full px-3 py-2.5 text-[18px] tracking-widest font-semibold text-center border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2.5 text-[18px] tracking-widest font-semibold text-center border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/25 focus:border-[var(--sb-accent)]"
                   />
                 </div>
 
@@ -485,7 +485,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <button
                     type="button"
                     onClick={resetAdminFlow}
-                    className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-900"
+                    className="inline-flex items-center gap-1 text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)]"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Change Email</span>
@@ -494,7 +494,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     type="button"
                     onClick={handleResendAdminOtp}
                     disabled={adminResending}
-                    className="inline-flex items-center gap-1 font-medium text-slate-900 hover:underline"
+                    className="inline-flex items-center gap-1 font-medium text-[var(--sb-text-primary)] hover:underline"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${adminResending ? 'animate-spin' : ''}`} />
                     <span>{adminResending ? 'Sending...' : 'Resend OTP'}</span>
@@ -504,7 +504,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <button
                   type="submit"
                   disabled={adminLoading}
-                  className="w-full py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
+                  className="w-full py-2.5 text-[14px] font-semibold text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors"
                 >
                   {adminLoading
                     ? 'Verifying Email OTP...'
@@ -525,20 +525,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
                 {/* First-Time TOTP Authenticator Enrollment Box */}
                 {otpauthUri && (
-                  <div className="p-4 bg-slate-50 border border-[#CBD5E1] rounded-xl space-y-3">
+                  <div className="p-4 bg-[var(--sb-elevated)] border border-[var(--sb-border)] rounded-xl space-y-3">
                     <div className="flex items-center gap-4">
                       {totpQrDataUrl && (
                         <img
                           src={totpQrDataUrl}
                           alt="Authenticator MFA QR"
-                          className="w-28 h-28 rounded-lg bg-white p-1 border border-[#CBD5E1] shrink-0"
+                          className="w-28 h-28 rounded-lg bg-white p-1 border border-[var(--sb-border)] shrink-0"
                         />
                       )}
                       <div className="space-y-1.5 min-w-0">
-                        <div className="text-[12px] font-semibold text-slate-900">
+                        <div className="text-[12px] font-semibold text-[var(--sb-text-primary)]">
                           Scan with Authenticator App
                         </div>
-                        <p className="text-[11px] text-slate-500 leading-snug">
+                        <p className="text-[11px] text-[var(--sb-text-secondary)] leading-snug">
                           Google Authenticator, Microsoft Authenticator, Apple Passwords, or 1Password.
                         </p>
                         {manualSecret && (
@@ -549,9 +549,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                               setCopiedSecret(true);
                               setTimeout(() => setCopiedSecret(false), 2000);
                             }}
-                            className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-[#CBD5E1] rounded text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-[var(--sb-border)] rounded text-[11px] font-medium text-[var(--sb-text-primary)] hover:bg-[var(--sb-sidebar)]"
                           >
-                            {copiedSecret ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            {copiedSecret ? <Check className="w-3 h-3 text-[var(--sb-accent)]" /> : <Copy className="w-3 h-3" />}
                             <span>{copiedSecret ? 'Copied Key' : 'Copy Setup Key'}</span>
                           </button>
                         )}
@@ -559,9 +559,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     </div>
 
                     {recoveryCodes.length > 0 && (
-                      <div className="pt-2 border-t border-[#C1CDDC] space-y-1.5">
+                      <div className="pt-2 border-t border-[var(--sb-border)] space-y-1.5">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-slate-700">
+                          <span className="font-semibold text-[var(--sb-text-primary)]">
                             One-Time Recovery Codes (Save safely)
                           </span>
                           <button
@@ -571,17 +571,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
                               setCopiedRecovery(true);
                               setTimeout(() => setCopiedRecovery(false), 2000);
                             }}
-                            className="text-slate-700 hover:text-slate-900 font-medium inline-flex items-center gap-1"
+                            className="text-[var(--sb-text-primary)] hover:text-[var(--sb-text-primary)] font-medium inline-flex items-center gap-1"
                           >
-                            {copiedRecovery ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            {copiedRecovery ? <Check className="w-3 h-3 text-[var(--sb-accent)]" /> : <Copy className="w-3 h-3" />}
                             <span>{copiedRecovery ? 'Copied' : 'Copy All'}</span>
                           </button>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono text-slate-700">
+                        <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono text-[var(--sb-text-primary)]">
                           {recoveryCodes.map((code) => (
                             <div
                               key={code}
-                              className="bg-white border border-[#CBD5E1] rounded px-2 py-1 text-center"
+                              className="bg-white border border-[var(--sb-border)] rounded px-2 py-1 text-center"
                             >
                               {code}
                             </div>
@@ -593,8 +593,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 )}
 
                 <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-slate-400" />
+                  <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
                     <span>Authenticator MFA Code (6 digits or Recovery Code)</span>
                   </label>
                   <input
@@ -604,7 +604,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     placeholder="e.g. 123456 or ABCD-1234"
                     required
                     autoFocus
-                    className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold text-center border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
+                    className="w-full px-3 py-2.5 text-[16px] tracking-widest font-semibold text-center border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/25 focus:border-[var(--sb-accent)]"
                   />
                 </div>
 
@@ -612,7 +612,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <button
                     type="button"
                     onClick={resetAdminFlow}
-                    className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-900"
+                    className="inline-flex items-center gap-1 text-[12px] text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)]"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Start Over</span>
@@ -620,7 +620,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <button
                     type="submit"
                     disabled={adminLoading}
-                    className="flex-1 py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
+                    className="flex-1 py-2.5 text-[14px] font-semibold text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors"
                   >
                     {adminLoading ? 'Verifying MFA...' : 'Verify & Sign In'}
                   </button>
@@ -636,17 +636,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
         {roleTab === 'member' && (
           <div className="p-5 sm:p-7 pt-4 sm:pt-5 space-y-5">
             <div>
-              <h1 className="font-display text-[21px] font-extrabold text-[#0F172A] tracking-tight">
+              <h1 className="font-display text-[21px] font-semibold text-[var(--sb-text-primary)] tracking-tight">
                 Member Statement Portal
               </h1>
-              <p className="text-[13px] text-slate-500 mt-1 leading-relaxed">
+              <p className="text-[13px] text-[var(--sb-text-secondary)] mt-1 leading-relaxed">
                 Enter your <strong>Email ID or Mobile Number</strong> added by Admin. A 6-digit OTP will be sent to your profile&apos;s email address.
               </p>
             </div>
 
             {portalToken && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-[12px] text-emerald-800 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div className="p-3 bg-[var(--sb-selected)] border border-[var(--sb-selected-border)] rounded-lg text-[12px] text-[var(--sb-accent-deep)] flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[var(--sb-accent)] shrink-0" />
                 <span>Invite link token attached. Enter your 6-digit OTP below to sign in.</span>
               </div>
             )}
@@ -659,15 +659,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
             )}
 
             {memberInfo && (
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-[13px] text-blue-800">
+              <div className="p-3 bg-[var(--sb-selected)] border border-[var(--sb-selected-border)] rounded-lg text-[13px] text-[var(--sb-accent-deep)]">
                 {memberInfo}
               </div>
             )}
 
             <form onSubmit={handleVerifyMemberLogin} className="space-y-4">
               <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <Smartphone className="w-3.5 h-3.5 text-slate-400" />
+                <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5 flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
                   <span>Email ID or Mobile Number</span>
                 </label>
                 <div className="flex gap-2">
@@ -677,13 +677,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     onChange={(e) => setMemberIdentifier(e.target.value)}
                     placeholder="you@example.com or +91 98765 43210"
                     required
-                    className="flex-1 min-w-0 px-3 py-2.5 text-[14px] border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
+                    className="flex-1 min-w-0 px-3 py-2.5 text-[14px] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/25 focus:border-[var(--sb-accent)]"
                   />
                   <button
                     type="button"
                     onClick={handleRequestMemberOtp}
                     disabled={memberSendingOtp}
-                    className="inline-flex items-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg shrink-0 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold text-[var(--sb-text-primary)] bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg shrink-0 disabled:opacity-50"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>{memberSendingOtp ? 'Sending...' : 'Send OTP'}</span>
@@ -692,8 +692,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-slate-400" />
+                <label className="block text-[13px] font-medium text-[var(--sb-text-primary)] mb-1.5 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
                   <span>6-Digit Email OTP</span>
                 </label>
                 <input
@@ -704,14 +704,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   onChange={(e) => setMemberOtp(e.target.value.replace(/\D/g, ''))}
                   placeholder="e.g. 482910"
                   required
-                  className="w-full px-3 py-2.5 text-[18px] tracking-widest font-semibold text-center border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
+                  className="w-full px-3 py-2.5 text-[18px] tracking-widest font-semibold text-center border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--sb-accent)]/25 focus:border-[var(--sb-accent)]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={memberVerifying}
-                className="w-full py-2.5 text-[14px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 rounded-lg transition-colors"
+                className="w-full py-2.5 text-[14px] font-semibold text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] disabled:opacity-50 rounded-lg transition-colors"
               >
                 {memberVerifying ? 'Verifying OTP...' : 'Sign In to My Statements'}
               </button>

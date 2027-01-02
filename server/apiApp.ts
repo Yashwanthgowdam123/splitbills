@@ -22,6 +22,7 @@ import {
   buildWhatsAppClickToChatUrl,
 } from './whatsappService.ts';
 import type { WhatsAppSettings, WhatsAppMetrics, PaymentAllocation, BillingMonthRecord } from '../src/types/index.ts';
+import { validateRawPhoneNumber } from '../src/utils/phone.ts';
 import {
   toPaise,
   fromPaise,
@@ -2944,10 +2945,21 @@ export function createApiApp() {
       }
 
       const rawPhone = typeof phone === 'string' && phone.trim() ? phone.trim() : null;
-      const rawWaPhone =
+      const phoneErr = validateRawPhoneNumber(rawPhone, 'Mobile Number');
+      if (phoneErr) {
+        res.status(400).json({ error: phoneErr });
+        return;
+      }
+      const explicitWaPhone =
         typeof whatsapp_number === 'string' && whatsapp_number.trim()
           ? whatsapp_number.trim()
-          : rawPhone;
+          : null;
+      const waErr = validateRawPhoneNumber(explicitWaPhone, 'WhatsApp Number');
+      if (waErr) {
+        res.status(400).json({ error: waErr });
+        return;
+      }
+      const rawWaPhone = explicitWaPhone || rawPhone;
       const cleanWaPhone = rawWaPhone ? normalizePhoneNumber(rawWaPhone) : null;
 
       const now = new Date().toISOString();
@@ -3807,6 +3819,13 @@ export function createApiApp() {
         return;
       }
 
+      const rawBizPhone = whatsapp ? String(whatsapp.business_phone_number || '').trim() : '';
+      const bizPhoneErr = validateRawPhoneNumber(rawBizPhone, 'Business WhatsApp Number');
+      if (bizPhoneErr) {
+        res.status(400).json({ error: bizPhoneErr });
+        return;
+      }
+
       const currentWa = memoryStore.settings.whatsapp || getDefaultWhatsAppSettings();
       const nextSettings = {
         upi_id: String(upi_id || '').trim(),
@@ -3823,7 +3842,7 @@ export function createApiApp() {
               enabled: Boolean(whatsapp.enabled),
               free_only_mode: whatsapp.free_only_mode !== false,
               email_fallback: whatsapp.email_fallback !== false,
-              business_phone_number: String(whatsapp.business_phone_number || '').trim(),
+              business_phone_number: rawBizPhone,
               monthly_free_limit: Math.max(10, Number(whatsapp.monthly_free_limit) || 1000),
               safety_threshold: Math.max(0, Number(whatsapp.safety_threshold) || 50),
             }
@@ -4463,6 +4482,11 @@ export function createApiApp() {
   app.post('/api/admin/whatsapp/test', requireAdminAuth, async (req: AuthedRequest, res: Response) => {
     try {
       const { to_phone, message } = req.body || {};
+      const testPhoneErr = validateRawPhoneNumber(to_phone, 'Recipient WhatsApp Number');
+      if (testPhoneErr) {
+        res.status(400).json({ error: testPhoneErr });
+        return;
+      }
       const cleanPhone = normalizePhoneNumber(to_phone);
       if (!cleanPhone) {
         res.status(400).json({ error: 'Please provide a valid recipient phone number (e.g. +91 98765 43210).' });

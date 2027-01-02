@@ -86,7 +86,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
     <>
       {/* COMPACT CARD VIEW */}
       <div
-        className={`shrink-0 flex flex-col items-center bg-slate-50 border border-[#CBD5E1] rounded-xl text-center transition-all ${
+        className={`shrink-0 flex flex-col items-center bg-[var(--sb-elevated)] border border-[var(--sb-border)] rounded-xl text-center transition-all ${
           compact ? 'p-2.5 w-full' : 'p-3.5 w-52'
         } ${className}`}
       >
@@ -94,15 +94,15 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
         <div
           onClick={() => setIsEnlarged(true)}
           title="Click to enlarge QR code"
-          className="group relative cursor-pointer rounded-lg overflow-hidden bg-white p-1 border border-[#CBD5E1] transition-all hover:border-[#94A3B8] hover:shadow-xs"
+          className="group relative cursor-pointer rounded-lg overflow-hidden bg-white p-1 border border-[var(--sb-border)] transition-all hover:border-[var(--sb-text-muted)] hover:shadow-xs"
         >
           <img
             src={qrDataUrl}
             alt="UPI Payment QR (Click to enlarge)"
             className={compact ? 'w-24 h-24 xl:w-28 xl:h-28 object-contain' : 'w-36 h-36 object-contain'}
           />
-          <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-lg">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-slate-900/80 rounded-md backdrop-blur-xs">
+          <div className="absolute inset-0 bg-[var(--sb-text-primary)]/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-lg">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-[var(--sb-text-primary)]/80 rounded-md backdrop-blur-xs">
               <Maximize2 className="w-3 h-3" />
               <span>Enlarge</span>
             </span>
@@ -112,14 +112,14 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
         {/* Payment Label & Amount */}
         <div
           title={activeQrPayment.label}
-          className={`font-semibold text-slate-900 truncate w-full px-1 ${
+          className={`font-semibold text-[var(--sb-text-primary)] truncate w-full px-1 ${
             compact ? 'text-[11px] mt-1.5' : 'text-[12px] mt-2.5'
           }`}
         >
           {activeQrPayment.label}
         </div>
         <div
-          className={`font-bold text-blue-700 tabular-nums ${
+          className={`font-bold text-[var(--sb-accent)] tabular-nums ${
             compact ? 'text-[15px]' : 'text-[16px]'
           }`}
         >
@@ -131,10 +131,10 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
           <button
             type="button"
             onClick={() => setIsEnlarged(true)}
-            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg transition-colors shadow-2xs"
+            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-[var(--sb-text-primary)] bg-white hover:bg-[var(--sb-sidebar)] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg transition-colors shadow-2xs"
             title="Open larger view for easy scanning"
           >
-            <Maximize2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+            <Maximize2 className="w-3.5 h-3.5 text-[var(--sb-text-secondary)] shrink-0" />
             <span>Enlarge</span>
           </button>
 
@@ -142,10 +142,10 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
             type="button"
             onClick={handleDownload}
             disabled={isDownloading}
-            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg transition-colors shadow-2xs disabled:opacity-50"
+            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-[var(--sb-text-primary)] bg-white hover:bg-[var(--sb-sidebar)] border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg transition-colors shadow-2xs disabled:opacity-50"
             title="Download QR code image (PNG)"
           >
-            <Download className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+            <Download className="w-3.5 h-3.5 text-[var(--sb-text-secondary)] shrink-0" />
             <span>{isDownloading ? 'Saving...' : 'Download'}</span>
           </button>
         </div>
@@ -154,28 +154,28 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
       {/* ENLARGED QR MODAL */}
       {isEnlarged && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 bg-[var(--sb-text-primary)]/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
           onClick={() => setIsEnlarged(false)}
         >
           <div
-            className="bg-white rounded-2xl border border-[#CBD5E1] shadow-2xl p-6 max-w-sm w-full space-y-4 text-center animate-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl border border-[var(--sb-border)] shadow-2xl p-6 max-w-sm w-full space-y-4 text-center animate-in zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="flex items-start justify-between pb-1 border-b border-[#D8E0EA]">
+            <div className="flex items-start justify-between pb-1 border-b border-[var(--sb-border-subtle)]">
               <div className="text-left">
-                <div className="flex items-center gap-1.5 text-slate-900 font-semibold text-[15px]">
-                  <QrCode className="w-4 h-4 text-slate-800" />
+                <div className="flex items-center gap-1.5 text-[var(--sb-text-primary)] font-semibold text-[15px]">
+                  <QrCode className="w-4 h-4 text-[var(--sb-text-primary)]" />
                   <span>UPI Payment QR</span>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
+                <p className="text-[11px] text-[var(--sb-text-secondary)] mt-0.5">
                   Scan with GPay, PhonePe, Paytm, or any UPI app
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsEnlarged(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors -mr-1"
+                className="p-1.5 text-[var(--sb-text-muted)] hover:text-[var(--sb-text-primary)] hover:bg-[var(--sb-sidebar)] rounded-lg transition-colors -mr-1"
                 title="Close modal"
               >
                 <X className="w-4 h-4" />
@@ -184,7 +184,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
 
             {/* Large High-Res QR Code */}
             <div className="flex justify-center py-1">
-              <div className="p-3 bg-white border border-[#CBD5E1] rounded-xl shadow-xs inline-block">
+              <div className="p-3 bg-white border border-[var(--sb-border)] rounded-xl shadow-xs inline-block">
                 <img
                   src={qrDataUrl}
                   alt="Enlarged UPI Payment QR Code"
@@ -195,15 +195,15 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
 
             {/* Payment Details */}
             <div className="space-y-1">
-              <div className="text-[13px] font-medium text-slate-600 truncate px-2">
+              <div className="text-[13px] font-medium text-[var(--sb-text-secondary)] truncate px-2">
                 {activeQrPayment.label}
               </div>
-              <div className="font-display text-[28px] font-extrabold text-[#2563EB] tabular-nums tracking-tight">
+              <div className="font-display text-[28px] font-semibold text-[var(--sb-accent)] tabular-nums tracking-tight">
                 {formatCurrency(activeQrPayment.amount)}
               </div>
               {upiConfig.upi_name && (
-                <div className="text-[12px] text-slate-500">
-                  Payee: <strong className="text-slate-800 font-medium">{upiConfig.upi_name}</strong>
+                <div className="text-[12px] text-[var(--sb-text-secondary)]">
+                  Payee: <strong className="text-[var(--sb-text-primary)] font-medium">{upiConfig.upi_name}</strong>
                 </div>
               )}
             </div>
@@ -214,13 +214,13 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyUpi}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-mono bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg transition-colors border border-[#B8C5D6] hover:border-[#94A3B8]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-mono bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)] text-[var(--sb-text-primary)] rounded-lg transition-colors border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)]"
                   title="Copy UPI ID"
                 >
                   {copiedUpi ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <Check className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-slate-500" />
+                    <Copy className="w-3.5 h-3.5 text-[var(--sb-text-secondary)]" />
                   )}
                   <span>{copiedUpi ? 'Copied UPI ID' : upiConfig.upi_id}</span>
                 </button>
@@ -228,12 +228,12 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
             )}
 
             {/* Modal Actions: Download & Open UPI App */}
-            <div className="space-y-2 pt-2 border-t border-[#D8E0EA]">
+            <div className="space-y-2 pt-2 border-t border-[var(--sb-border-subtle)]">
               <button
                 type="button"
                 onClick={handleDownload}
                 disabled={isDownloading}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[13px] font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors shadow-xs disabled:opacity-50"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[13px] font-semibold text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] rounded-xl transition-colors shadow-xs disabled:opacity-50"
               >
                 <Download className="w-4 h-4" />
                 <span>{isDownloading ? 'Generating PNG...' : 'Download QR Code (PNG)'}</span>
@@ -243,7 +243,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
                 {upiIntentUri && (
                   <a
                     href={upiIntentUri}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[var(--sb-accent)] bg-[var(--sb-selected)] hover:bg-[var(--sb-selected)] border border-[var(--sb-selected-border)] rounded-xl transition-colors"
                   >
                     <span>Open in UPI App</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -252,7 +252,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEnlarged(false)}
-                  className="flex-1 inline-flex items-center justify-center px-3 py-2 text-[12px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+                  className="flex-1 inline-flex items-center justify-center px-3 py-2 text-[12px] font-medium text-[var(--sb-text-secondary)] bg-[var(--sb-sidebar)] hover:bg-[var(--sb-border)] rounded-xl transition-colors"
                 >
                   Close
                 </button>

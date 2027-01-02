@@ -209,11 +209,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   const getIntensityClass = (paise: number) => {
-    if (paise <= 0 || maxDayPaise <= 0) return 'bg-white hover:bg-slate-50';
+    if (paise <= 0 || maxDayPaise <= 0) return 'bg-white hover:bg-[var(--sb-elevated)]';
     const ratio = paise / maxDayPaise;
-    if (ratio >= 0.75) return 'bg-blue-100/80 hover:bg-blue-100 border-blue-200';
-    if (ratio >= 0.4) return 'bg-blue-50/90 hover:bg-blue-100/70 border-blue-200';
-    return 'bg-slate-50/90 hover:bg-blue-50/60 border-[#D1DAE6]';
+    if (ratio >= 0.75) return 'bg-[var(--sb-selected)]/80 hover:bg-[var(--sb-selected)] border-[var(--sb-selected-border)]';
+    if (ratio >= 0.4) return 'bg-[var(--sb-selected)]/90 hover:bg-[var(--sb-selected)]/70 border-[var(--sb-selected-border)]';
+    return 'bg-[var(--sb-elevated)]/90 hover:bg-[var(--sb-selected)]/60 border-[var(--sb-border)]';
   };
 
   return (
@@ -222,10 +222,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="ds-section-title flex items-center gap-2">
-            <CalendarDays className="w-5 h-5 text-[#2563EB]" />
+            <CalendarDays className="w-5 h-5 text-[var(--sb-accent)]" />
             <span>Transaction Date Calendar</span>
           </h2>
-          <p className="text-[13px] text-slate-500 mt-0.5">
+          <p className="text-[13px] text-[var(--sb-text-secondary)] mt-0.5">
             Expenses grouped strictly by actual transaction date. Hover any date to inspect total spend.
           </p>
         </div>
@@ -234,26 +234,26 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <button
             type="button"
             onClick={handleJumpToday}
-            className="px-3 py-1.5 text-[12px] font-medium text-slate-700 bg-white border border-[#B8C5D6] hover:border-[#94A3B8] hover:bg-slate-50 rounded-lg transition-colors"
+            className="px-3 py-1.5 text-[12px] font-medium text-[var(--sb-text-primary)] bg-white border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] hover:bg-[var(--sb-elevated)] rounded-lg transition-colors"
           >
             This Month
           </button>
-          <div className="flex items-center bg-white border border-[#B8C5D6] hover:border-[#94A3B8] rounded-lg p-0.5 shadow-2xs transition-colors">
+          <div className="flex items-center bg-white border border-[var(--sb-border-input)] hover:border-[var(--sb-text-muted)] rounded-lg p-0.5 shadow-2xs transition-colors">
             <button
               type="button"
               onClick={() => handleStepMonth(-1)}
-              className="p-1.5 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              className="p-1.5 rounded-md text-[var(--sb-text-secondary)] hover:bg-[var(--sb-sidebar)] hover:text-[var(--sb-text-primary)] transition-colors"
               aria-label="Previous calendar month"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <div className="px-3 min-w-[140px] text-center text-[13px] font-semibold text-slate-900">
+            <div className="px-3 min-w-[140px] text-center text-[13px] font-semibold text-[var(--sb-text-primary)]">
               {formatBillingMonth(calendarMonth)}
             </div>
             <button
               type="button"
               onClick={() => handleStepMonth(1)}
-              className="p-1.5 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              className="p-1.5 rounded-md text-[var(--sb-text-secondary)] hover:bg-[var(--sb-sidebar)] hover:text-[var(--sb-text-primary)] transition-colors"
               aria-label="Next calendar month"
             >
               <ChevronRight className="w-4 h-4" />
@@ -289,50 +289,50 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           summary.unassigned > 0 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
         } gap-4`}
       >
-        <div className="bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[var(--sb-border)] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-medium text-[#64748B]">Total Usages</span>
-            <span className="p-1.5 rounded-lg bg-slate-100 text-[#0F172A]">
+            <span className="text-[12px] font-medium text-[var(--sb-text-secondary)]">Total Usages</span>
+            <span className="p-1.5 rounded-lg bg-[var(--sb-sidebar)] text-[var(--sb-text-primary)]">
               <IndianRupee className="w-4 h-4" />
             </span>
           </div>
-          <div className="font-display text-[26px] font-extrabold text-[#0F172A] mt-1.5 tabular-nums tracking-tight">
+          <div className="font-display text-[26px] font-semibold text-[var(--sb-text-primary)] mt-1.5 tabular-nums tracking-tight">
             {formatCurrency(summary.totalUsages)}
           </div>
-          <div className="text-[12px] text-[#64748B] mt-1">
+          <div className="text-[12px] text-[var(--sb-text-secondary)] mt-1">
             {summary.txCount} {summary.txCount === 1 ? 'transaction' : 'transactions'} across{' '}
             {summary.activeDays} {summary.activeDays === 1 ? 'day' : 'days'}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[var(--sb-border)] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-medium text-[#64748B]">
+            <span className="text-[12px] font-medium text-[var(--sb-text-secondary)]">
               Admin Spends{ownerPerson ? ` (${ownerPerson.name})` : ''}
             </span>
-            <span className="p-1.5 rounded-lg bg-blue-50 text-[#2563EB]">
+            <span className="p-1.5 rounded-lg bg-[var(--sb-selected)] text-[var(--sb-accent)]">
               <User className="w-4 h-4" />
             </span>
           </div>
-          <div className="font-display text-[26px] font-extrabold text-[#2563EB] mt-1.5 tabular-nums tracking-tight">
+          <div className="font-display text-[26px] font-semibold text-[var(--sb-accent)] mt-1.5 tabular-nums tracking-tight">
             {formatCurrency(summary.adminSpends)}
           </div>
-          <div className="text-[12px] text-[#64748B] mt-1">
+          <div className="text-[12px] text-[var(--sb-text-secondary)] mt-1">
             {summary.adminTxCount} {summary.adminTxCount === 1 ? 'transaction' : 'transactions'}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-[#CBD5E1] p-5 shadow-xs">
+        <div className="bg-white rounded-xl border border-[var(--sb-border)] p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-medium text-[#64748B]">Spends from Others</span>
-            <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
+            <span className="text-[12px] font-medium text-[var(--sb-text-secondary)]">Spends from Others</span>
+            <span className="p-1.5 rounded-lg bg-[var(--sb-selected)] text-[var(--sb-accent)]">
               <Users className="w-4 h-4" />
             </span>
           </div>
-          <div className="font-display text-[26px] font-extrabold text-emerald-700 mt-1.5 tabular-nums tracking-tight">
+          <div className="font-display text-[26px] font-semibold text-[var(--sb-accent)] mt-1.5 tabular-nums tracking-tight">
             {formatCurrency(summary.othersSpends)}
           </div>
-          <div className="text-[12px] text-[#64748B] mt-1">
+          <div className="text-[12px] text-[var(--sb-text-secondary)] mt-1">
             {summary.othersTxCount} {summary.othersTxCount === 1 ? 'transaction' : 'transactions'}
           </div>
         </div>
@@ -345,7 +345,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <HelpCircle className="w-4 h-4" />
               </span>
             </div>
-            <div className="font-display text-[26px] font-extrabold text-amber-700 mt-1.5 tabular-nums tracking-tight">
+            <div className="font-display text-[26px] font-semibold text-amber-700 mt-1.5 tabular-nums tracking-tight">
               {formatCurrency(summary.unassigned)}
             </div>
             <div className="text-[12px] text-amber-700/80 mt-1">
@@ -356,20 +356,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {/* Monthly Calendar Card (Weekdays Top-to-Bottom Column, Weeks Left-to-Right Columns) */}
-      <div className="bg-white rounded-xl border border-[#CBD5E1] shadow-xs overflow-hidden">
+      <div className="bg-white rounded-xl border border-[var(--sb-border)] shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <div className="min-w-[600px]">
             {/* Column Header: Day | Week 1 | Week 2 | ... */}
             <div
-              className={`grid ${weekGridColsClass} border-b border-[#C1CDDC] bg-slate-50/90 divide-x divide-[#D1DAE6]`}
+              className={`grid ${weekGridColsClass} border-b border-[var(--sb-border)] bg-[var(--sb-elevated)]/90 divide-x divide-[var(--sb-border)]`}
             >
-          <div className="py-2.5 px-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="py-2.5 px-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[var(--sb-text-secondary)]">
             Day
           </div>
           {Array.from({ length: totalWeeks }, (_, wIdx) => (
             <div
               key={`wk-${wIdx}`}
-              className="py-2.5 px-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500"
+              className="py-2.5 px-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[var(--sb-text-secondary)]"
             >
               <span className="hidden sm:inline">Week {wIdx + 1}</span>
               <span className="sm:hidden">W{wIdx + 1}</span>
@@ -378,14 +378,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         {/* Rows: SUN -> SAT top to bottom */}
-        <div className="divide-y divide-[#D1DAE6]">
+        <div className="divide-y divide-[var(--sb-border)]">
           {WEEKDAYS.map((wd, weekdayIdx) => (
             <div
               key={wd}
-              className={`grid ${weekGridColsClass} divide-x divide-[#D1DAE6]`}
+              className={`grid ${weekGridColsClass} divide-x divide-[var(--sb-border)]`}
             >
               {/* First Column: Weekday Label */}
-              <div className="bg-slate-50/90 px-2 flex items-center justify-center text-[11px] font-semibold uppercase tracking-wider text-slate-600 select-none">
+              <div className="bg-[var(--sb-elevated)]/90 px-2 flex items-center justify-center text-[11px] font-semibold uppercase tracking-wider text-[var(--sb-text-secondary)] select-none">
                 {wd}
               </div>
 
@@ -396,7 +396,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   return (
                     <div
                       key={`empty-${weekdayIdx}-${weekIdx}`}
-                      className="min-h-[68px] sm:min-h-[76px] bg-slate-50/40"
+                      className="min-h-[68px] sm:min-h-[76px] bg-[var(--sb-elevated)]/40"
                     />
                   );
                 }
@@ -441,25 +441,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         setSelectedIsoDate((prev) => (prev === iso ? null : iso));
                       }
                     }}
-                    className={`relative min-h-[68px] sm:min-h-[76px] p-2 sm:px-3 sm:py-2 flex flex-col justify-between transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#2563EB] ${getIntensityClass(
+                    className={`relative min-h-[68px] sm:min-h-[76px] p-2 sm:px-3 sm:py-2 flex flex-col justify-between transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[var(--sb-accent)] ${getIntensityClass(
                       data?.totalPaise || 0
-                    )} ${isSelected ? 'ring-2 ring-inset ring-[#2563EB] z-10' : ''}`}
+                    )} ${isSelected ? 'ring-2 ring-inset ring-[var(--sb-accent)] z-10' : ''}`}
                   >
                     {/* Date Number Row */}
                     <div className="flex items-center justify-between gap-1">
                       <span
                         className={`inline-flex items-center justify-center w-6 h-6 text-[12px] font-semibold rounded-md tabular-nums ${
                           isToday
-                            ? 'bg-[#2563EB] text-white'
+                            ? 'bg-[var(--sb-accent)] text-white'
                             : hasSpend
-                            ? 'text-[#0F172A]'
-                            : 'text-slate-400'
+                            ? 'text-[var(--sb-text-primary)]'
+                            : 'text-[var(--sb-text-muted)]'
                         }`}
                       >
                         {dayNum}
                       </span>
                       {hasSpend && data && (
-                        <span className="text-[10px] font-medium text-slate-500 tabular-nums hidden sm:inline">
+                        <span className="text-[10px] font-medium text-[var(--sb-text-secondary)] tabular-nums hidden sm:inline">
                           {data.transactions.length} tx
                         </span>
                       )}
@@ -468,19 +468,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     {/* Cell Content Summary */}
                     {hasSpend && data ? (
                       <div className="flex items-center justify-between gap-1.5 mt-1">
-                        <div className="text-[12px] sm:text-[13px] font-bold text-slate-900 tabular-nums truncate">
+                        <div className="text-[12px] sm:text-[13px] font-bold text-[var(--sb-text-primary)] tabular-nums truncate">
                           {formatCurrency(fromPaise(data.totalPaise))}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           {data.adminPaise > 0 && (
                             <span
-                              className="w-2 h-2 rounded-full bg-blue-600"
+                              className="w-2 h-2 rounded-full bg-[var(--sb-accent)]"
                               title="Includes Admin spends"
                             />
                           )}
                           {data.othersPaise > 0 && (
                             <span
-                              className="w-2 h-2 rounded-full bg-emerald-600"
+                              className="w-2 h-2 rounded-full bg-[var(--sb-accent)]"
                               title="Includes spends from others"
                             />
                           )}
@@ -493,13 +493,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="text-[11px] text-slate-300 select-none">—</div>
+                      <div className="text-[11px] text-[var(--sb-border-strong)] select-none">—</div>
                     )}
 
                     {/* Hover Tooltip showing Total Sum of Expense + Breakdown */}
                     {isHovered && (
                       <div
-                        className={`pointer-events-none absolute z-30 w-56 bg-slate-900 text-white rounded-xl shadow-xl border border-slate-700/80 p-3 text-left ${
+                        className={`pointer-events-none absolute z-30 w-56 bg-[var(--sb-text-primary)] text-white rounded-xl shadow-xl border border-[#353B50]/80 p-3 text-left ${
                           placeBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
                         } ${
                           alignRight
@@ -509,12 +509,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             : 'left-1/2 -translate-x-1/2'
                         }`}
                       >
-                        <div className="text-[11px] font-medium text-slate-300 pb-1.5 border-b border-slate-700/80 flex items-center justify-between">
+                        <div className="text-[11px] font-medium text-[var(--sb-border-strong)] pb-1.5 border-b border-[#353B50]/80 flex items-center justify-between">
                           <span>{formatIsoDateDisplay(iso)}</span>
                           <span>{data ? `${data.transactions.length} tx` : '0 tx'}</span>
                         </div>
                         <div className="mt-2">
-                          <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                          <div className="text-[10px] uppercase tracking-wider text-[var(--sb-text-muted)]">
                             Total Expense
                           </div>
                           <div className="text-[17px] font-bold text-white tabular-nums mt-0.5">
@@ -522,28 +522,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </div>
                         </div>
                         {data && data.totalPaise > 0 && (
-                          <div className="mt-2 pt-2 border-t border-slate-700/80 space-y-1 text-[11px]">
+                          <div className="mt-2 pt-2 border-t border-[#353B50]/80 space-y-1 text-[11px]">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 text-slate-300">
-                                <span className="w-2 h-2 rounded-full bg-blue-400" />
+                              <span className="inline-flex items-center gap-1.5 text-[var(--sb-border-strong)]">
+                                <span className="w-2 h-2 rounded-full bg-[var(--sb-accent-secondary)]" />
                                 Admin Spends
                               </span>
-                              <span className="font-semibold tabular-nums text-blue-200">
+                              <span className="font-semibold tabular-nums text-[var(--sb-selected-border)]">
                                 {formatCurrency(fromPaise(data.adminPaise))}
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 text-slate-300">
-                                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                              <span className="inline-flex items-center gap-1.5 text-[var(--sb-border-strong)]">
+                                <span className="w-2 h-2 rounded-full bg-[var(--sb-accent-secondary)]" />
                                 Others
                               </span>
-                              <span className="font-semibold tabular-nums text-emerald-200">
+                              <span className="font-semibold tabular-nums text-[var(--sb-selected-border)]">
                                 {formatCurrency(fromPaise(data.othersPaise))}
                               </span>
                             </div>
                             {data.unassignedPaise > 0 && (
                               <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-slate-300">
+                                <span className="inline-flex items-center gap-1.5 text-[var(--sb-border-strong)]">
                                   <span className="w-2 h-2 rounded-full bg-amber-400" />
                                   Unassigned
                                 </span>
@@ -555,7 +555,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </div>
                         )}
                         {(!data || data.totalPaise === 0) && (
-                          <div className="text-[11px] text-slate-400 mt-1.5">
+                          <div className="text-[11px] text-[var(--sb-text-muted)] mt-1.5">
                             No transactions on this date.
                           </div>
                         )}
@@ -571,14 +571,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         {/* Legend Footer */}
-        <div className="px-4 py-3 border-t border-[#C1CDDC] bg-slate-50/80 flex flex-wrap items-center justify-between gap-3 text-[12px] text-slate-600">
+        <div className="px-4 py-3 border-t border-[var(--sb-border)] bg-[var(--sb-elevated)]/80 flex flex-wrap items-center justify-between gap-3 text-[12px] text-[var(--sb-text-secondary)]">
           <div className="flex flex-wrap items-center gap-4">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--sb-accent)]" />
               Admin Spends
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--sb-accent)]" />
               Spends from Others
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -586,7 +586,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               Unassigned
             </span>
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-[var(--sb-text-secondary)]">
             Click any date to view its transactions
             {undatedCount > 0 ? ` · ${undatedCount} record(s) without valid date skipped` : ''}
           </div>
@@ -595,13 +595,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       {/* Selected Date Transaction Details */}
       {selectedIsoDate && (
-        <div className="bg-white rounded-xl border border-[#CBD5E1] overflow-hidden shadow-xs">
-          <div className="p-4 border-b border-[#C1CDDC] bg-slate-50/80 flex items-center justify-between gap-3">
+        <div className="bg-white rounded-xl border border-[var(--sb-border)] overflow-hidden shadow-xs">
+          <div className="p-4 border-b border-[var(--sb-border)] bg-[var(--sb-elevated)]/80 flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-[14px] font-semibold text-slate-900">
+              <h3 className="text-[14px] font-semibold text-[var(--sb-text-primary)]">
                 Transactions on {formatIsoDateDisplay(selectedIsoDate)}
               </h3>
-              <p className="text-[12px] text-slate-500">
+              <p className="text-[12px] text-[var(--sb-text-secondary)]">
                 {selectedDayData
                   ? `${selectedDayData.transactions.length} transactions · Total ${formatCurrency(
                       fromPaise(selectedDayData.totalPaise)
@@ -612,7 +612,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedIsoDate(null)}
-              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 transition-colors"
+              className="p-1.5 rounded-lg text-[var(--sb-text-secondary)] hover:bg-[var(--sb-border)]/70 hover:text-[var(--sb-text-primary)] transition-colors"
               aria-label="Close day details"
             >
               <X className="w-4 h-4" />
@@ -623,7 +623,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-[#C1CDDC] text-slate-600 font-semibold">
+                  <tr className="bg-[var(--sb-elevated)] border-b border-[var(--sb-border)] text-[var(--sb-text-secondary)] font-semibold">
                     <th className="py-2.5 px-4">Card</th>
                     <th className="py-2.5 px-4">Description</th>
                     <th className="py-2.5 px-4">Assigned To</th>
@@ -631,7 +631,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <th className="py-2.5 px-4 text-right">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#D8E0EA]">
+                <tbody className="divide-y divide-[var(--sb-border-subtle)]">
                   {selectedDayData.transactions.map((tx) => {
                     const card = cardMap.get(tx.card_id);
                     const cardLabel = card
@@ -640,28 +640,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     const isOwnerTx = Boolean(ownerPersonId && tx.cost_to_person_id === ownerPersonId);
                     const isUnassigned = !tx.cost_to_person_id;
                     return (
-                      <tr key={tx.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-2.5 px-4 text-slate-700 font-medium whitespace-nowrap">
+                      <tr key={tx.id} className="hover:bg-[var(--sb-elevated)]/50 transition-colors">
+                        <td className="py-2.5 px-4 text-[var(--sb-text-primary)] font-medium whitespace-nowrap">
                           {cardLabel}
                         </td>
-                        <td className="py-2.5 px-4 text-slate-800">{tx.description}</td>
+                        <td className="py-2.5 px-4 text-[var(--sb-text-primary)]">{tx.description}</td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           {isUnassigned ? (
                             <span className="text-[12px] font-medium text-amber-700">Unassigned</span>
                           ) : isOwnerTx ? (
-                            <span className="text-[12px] font-medium text-blue-700">
+                            <span className="text-[12px] font-medium text-[var(--sb-accent)]">
                               {tx.cost_to_person_name || 'Admin'} (Admin)
                             </span>
                           ) : (
-                            <span className="text-[12px] font-medium text-emerald-700">
+                            <span className="text-[12px] font-medium text-[var(--sb-accent)]">
                               {tx.cost_to_person_name || 'Member'}
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
+                        <td className="py-2.5 px-4 text-[var(--sb-text-secondary)] whitespace-nowrap">
                           {tx.statement_month ? formatBillingMonth(tx.statement_month) : '—'}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 px-4 text-right font-semibold text-[var(--sb-text-primary)] tabular-nums whitespace-nowrap">
                           {formatCurrency(tx.amount)}
                         </td>
                       </tr>
@@ -671,7 +671,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </table>
             </div>
           ) : (
-            <div className="p-8 text-center text-[13px] text-slate-500">
+            <div className="p-8 text-center text-[13px] text-[var(--sb-text-secondary)]">
               No transactions found on {formatIsoDateDisplay(selectedIsoDate)}.
             </div>
           )}

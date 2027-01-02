@@ -13,8 +13,8 @@ export const InstructionsModal: React.FC<InstructionsModalProps> = ({ isOpen, on
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl border border-[#CBD5E1] p-6 sm:p-7 max-w-lg w-full shadow-2xl space-y-6">
+    <div className="fixed inset-0 bg-[var(--sb-text-primary)]/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-2xl border border-[var(--sb-border)] p-6 sm:p-7 max-w-lg w-full shadow-2xl space-y-6">
         {/* Header */}
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
@@ -25,14 +25,14 @@ export const InstructionsModal: React.FC<InstructionsModalProps> = ({ isOpen, on
             />
             <div>
               <h2 className="ds-section-title">Welcome to SplitBills</h2>
-              <p className="text-[12px] font-medium text-slate-500 mt-0.5">
+              <p className="text-[12px] font-medium text-[var(--sb-text-secondary)] mt-0.5">
                 Credit Card Bill Sorter, UPI QR & Expense Sharing
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+            className="p-1.5 text-[var(--sb-text-muted)] hover:text-[var(--sb-text-secondary)] rounded-lg hover:bg-[var(--sb-sidebar)] transition-colors"
             title="Close"
           >
             <X className="w-4 h-4" />
@@ -41,11 +41,11 @@ export const InstructionsModal: React.FC<InstructionsModalProps> = ({ isOpen, on
 
         {/* Explanation */}
         <div className="space-y-2">
-          <h3 className="text-[13px] font-semibold text-slate-900 flex items-center gap-1.5">
-            <FileText className="w-4 h-4 text-slate-600" />
+          <h3 className="text-[13px] font-semibold text-[var(--sb-text-primary)] flex items-center gap-1.5">
+            <FileText className="w-4 h-4 text-[var(--sb-text-secondary)]" />
             <span>About SplitBills</span>
           </h3>
-          <p className="text-[13px] text-slate-700 font-normal leading-relaxed bg-slate-50/80 p-4 rounded-xl border border-[#CBD5E1]">
+          <p className="text-[13px] text-[var(--sb-text-primary)] font-normal leading-relaxed bg-[var(--sb-elevated)]/80 p-4 rounded-xl border border-[var(--sb-border)]">
             SplitBills parses credit card PDF statements, tracks card-wise monthly records, assigns debit expenses to friends or family, generates PDFs with per-card & total UPI payment request QR codes, and lets members sign in via email token links to mark payments as paid.
           </p>
         </div>
@@ -76,31 +76,31 @@ export const InstructionsModal: React.FC<InstructionsModalProps> = ({ isOpen, on
 
         {/* Key Tips */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
-          <div className="p-3 bg-slate-50 rounded-lg border border-[#CBD5E1] space-y-1">
-            <div className="font-semibold text-slate-800 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+          <div className="p-3 bg-[var(--sb-elevated)] rounded-lg border border-[var(--sb-border)] space-y-1">
+            <div className="font-semibold text-[var(--sb-text-primary)] flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
               <span>UPI QR & Member Portal</span>
             </div>
-            <p className="text-slate-500 font-normal leading-tight">
+            <p className="text-[var(--sb-text-secondary)] font-normal leading-tight">
               Configure your UPI ID in Settings and send email access codes to members.
             </p>
           </div>
 
-          <div className="p-3 bg-slate-50 rounded-lg border border-[#CBD5E1] space-y-1">
-            <div className="font-semibold text-slate-800 flex items-center gap-1">
+          <div className="p-3 bg-[var(--sb-elevated)] rounded-lg border border-[var(--sb-border)] space-y-1">
+            <div className="font-semibold text-[var(--sb-text-primary)] flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
               <span>Admin MFA Security</span>
             </div>
-            <p className="text-slate-500 font-normal leading-tight">
+            <p className="text-[var(--sb-text-secondary)] font-normal leading-tight">
               Admin sign-in is secured with your Admin Email ID, Email OTP, and Authenticator TOTP MFA.
             </p>
           </div>
         </div>
 
-        <div className="pt-2 border-t border-[#D8E0EA] flex items-center justify-end">
+        <div className="pt-2 border-t border-[var(--sb-border-subtle)] flex items-center justify-end">
           <button
             onClick={onClose}
-            className="flex items-center gap-2 px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[14px] font-semibold rounded-xl transition-colors shadow-xs"
+            className="flex items-center gap-2 px-5 py-2.5 bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-white text-[14px] font-semibold rounded-xl transition-colors shadow-xs"
           >
             <Check className="w-4 h-4" />
             <span>Got it! Start Using SplitBills</span>
