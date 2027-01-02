@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Edit2,
@@ -14,6 +14,9 @@ import {
   Copy,
   CheckCircle2,
   MessageSquare,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { Person, Transaction } from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
@@ -74,6 +77,29 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     errorMessage?: string;
   } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [sortKey, setSortKey] = useState<'name' | 'pending' | 'paid' | 'total'>('name');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const handleSort = (key: 'name' | 'pending' | 'paid' | 'total') => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      // Numeric financial columns default to highest-first; names default to A–Z
+      setSortDir(key === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  const renderSortIcon = (key: 'name' | 'pending' | 'paid' | 'total') => {
+    if (sortKey !== key) {
+      return <ArrowUpDown className="w-3.5 h-3.5 text-[var(--sb-text-muted)] opacity-70" />;
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
+    ) : (
+      <ArrowDown className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
+    );
+  };
 
   const openAddModal = () => {
     setEditingPerson(null);
@@ -198,6 +224,30 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     return { count: txs.length, total, paid, awaiting, pending };
   };
 
+  const sortedPeople = useMemo(() => {
+    const rows = people.map((person) => {
+      const stats = getStats(person.id);
+      return { person, stats, pendingTotal: stats.pending + stats.awaiting };
+    });
+    const mult = sortDir === 'asc' ? 1 : -1;
+    rows.sort((a, b) => {
+      if (sortKey === 'pending') {
+        const diff = a.pendingTotal - b.pendingTotal;
+        return diff !== 0 ? diff * mult : a.person.name.localeCompare(b.person.name);
+      }
+      if (sortKey === 'paid') {
+        const diff = a.stats.paid - b.stats.paid;
+        return diff !== 0 ? diff * mult : a.person.name.localeCompare(b.person.name);
+      }
+      if (sortKey === 'total') {
+        const diff = a.stats.total - b.stats.total;
+        return diff !== 0 ? diff * mult : a.person.name.localeCompare(b.person.name);
+      }
+      return a.person.name.localeCompare(b.person.name) * mult;
+    });
+    return rows;
+  }, [people, transactions, sortKey, sortDir]);
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       {/* Top Banner & Action */}
@@ -239,17 +289,72 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[var(--sb-elevated)]/70 border-b border-[var(--sb-border)] text-[var(--sb-text-secondary)] font-semibold text-[13px]">
-                  <th className="py-3.5 px-4 font-semibold">Person</th>
+                  <th
+                    className="py-3.5 px-4 font-semibold"
+                    aria-sort={sortKey === 'name' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSort('name')}
+                      className={`inline-flex items-center gap-1.5 uppercase tracking-wider text-[11px] font-semibold transition-colors hover:text-[var(--sb-text-primary)] ${
+                        sortKey === 'name' ? 'text-[var(--sb-accent)]' : ''
+                      }`}
+                    >
+                      <span>Person</span>
+                      {renderSortIcon('name')}
+                    </button>
+                  </th>
                   <th className="py-3.5 px-4 font-semibold">Email & Contact</th>
-                  <th className="py-3.5 px-4 text-right font-semibold">Pending</th>
-                  <th className="py-3.5 px-4 text-right font-semibold">Paid</th>
-                  <th className="py-3.5 px-4 text-right font-semibold">Total Share</th>
+                  <th
+                    className="py-3.5 px-4 text-right font-semibold"
+                    aria-sort={sortKey === 'pending' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSort('pending')}
+                      className={`inline-flex items-center justify-end gap-1.5 uppercase tracking-wider text-[11px] font-semibold transition-colors hover:text-[var(--sb-text-primary)] ${
+                        sortKey === 'pending' ? 'text-[var(--sb-accent)]' : ''
+                      }`}
+                    >
+                      <span>Pending</span>
+                      {renderSortIcon('pending')}
+                    </button>
+                  </th>
+                  <th
+                    className="py-3.5 px-4 text-right font-semibold"
+                    aria-sort={sortKey === 'paid' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSort('paid')}
+                      className={`inline-flex items-center justify-end gap-1.5 uppercase tracking-wider text-[11px] font-semibold transition-colors hover:text-[var(--sb-text-primary)] ${
+                        sortKey === 'paid' ? 'text-[var(--sb-accent)]' : ''
+                      }`}
+                    >
+                      <span>Paid</span>
+                      {renderSortIcon('paid')}
+                    </button>
+                  </th>
+                  <th
+                    className="py-3.5 px-4 text-right font-semibold"
+                    aria-sort={sortKey === 'total' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSort('total')}
+                      className={`inline-flex items-center justify-end gap-1.5 uppercase tracking-wider text-[11px] font-semibold transition-colors hover:text-[var(--sb-text-primary)] ${
+                        sortKey === 'total' ? 'text-[var(--sb-accent)]' : ''
+                      }`}
+                    >
+                      <span>Total Share</span>
+                      {renderSortIcon('total')}
+                    </button>
+                  </th>
                   <th className="py-3.5 px-4 text-right font-semibold">Portal & Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--sb-border-subtle)] text-[14px] text-[var(--sb-text-primary)] font-normal">
-                {people.map((person) => {
-                  const stats = getStats(person.id);
+                {sortedPeople.map(({ person, stats }) => {
                   return (
                     <tr key={person.id} className="hover:bg-[var(--sb-elevated)]/50 transition-colors">
                       <td className="py-3.5 px-4">
@@ -332,7 +437,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                           {stats.pending + stats.awaiting > 0 && (
                             <button
                               onClick={() => onDirectMarkPaid({ personId: person.id, targetStatus: 'paid' })}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-[var(--sb-accent)] bg-[var(--sb-selected)] hover:bg-[#E0E2FF] border border-[var(--sb-selected-border)] rounded-md transition-colors whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-[var(--sb-accent)] bg-[var(--sb-selected)] hover:opacity-90 border border-[var(--sb-selected-border)] rounded-md transition-all whitespace-nowrap"
                               title="Direct Mark All Paid"
                             >
                               <Check className="w-3.5 h-3.5" />
