@@ -61,7 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
       case 'calendar':
         return { title: 'Expense Calendar View', breadcrumb: 'Calendar View' };
       case 'people':
-        return { title: 'People & Email Access', breadcrumb: 'People' };
+        return { title: 'People, Shares & UPI QR', breadcrumb: 'People & QR' };
       case 'sorting':
         return { title: 'Bill Sorting', breadcrumb: 'Bill Sorting' };
       case 'share':

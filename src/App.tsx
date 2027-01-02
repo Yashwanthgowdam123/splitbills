@@ -9,7 +9,6 @@ import { MonthlyRecordsView } from './components/MonthlyRecordsView';
 import { CalendarView } from './components/CalendarView';
 import { PeopleView } from './components/PeopleView';
 import { BillSortingView } from './components/BillSortingView';
-import { MyShareView } from './components/MyShareView';
 import { AlertsActivityView } from './components/AlertsActivityView';
 import { SettingsView } from './components/SettingsView';
 import { InstructionsModal } from './components/InstructionsModal';
@@ -97,7 +96,12 @@ export default function App() {
   const [activeTab, setActiveTabState] = useState<ActiveTab>(() => {
     if (typeof window === 'undefined') return 'dashboard';
     const saved = sessionStorage.getItem('splitbills_active_tab') as ActiveTab | null;
+    if (saved === 'share') return 'people';
     return saved && VALID_TABS.includes(saved) ? saved : 'dashboard';
+  });
+  const [peopleSubTab, setPeopleSubTab] = useState<'directory' | 'share'>(() => {
+    if (typeof window === 'undefined') return 'directory';
+    return sessionStorage.getItem('splitbills_active_tab') === 'share' ? 'share' : 'directory';
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [insightsOpen, setInsightsOpen] = useState(false);
@@ -113,6 +117,17 @@ export default function App() {
   }, [mobileMenuOpen]);
 
   const setActiveTab = useCallback((tab: ActiveTab) => {
+    if (tab === 'share') {
+      setActiveTabState('people');
+      setPeopleSubTab('share');
+      try {
+        sessionStorage.setItem('splitbills_active_tab', 'share');
+      } catch {}
+      return;
+    }
+    if (tab === 'people') {
+      setPeopleSubTab('directory');
+    }
     setActiveTabState(tab);
     try {
       sessionStorage.setItem('splitbills_active_tab', tab);
@@ -928,6 +943,21 @@ export default function App() {
                 <PeopleView
                   people={people}
                   transactions={transactions}
+                  cards={cards}
+                  uploadedBills={uploadedBills}
+                  paymentRequests={paymentRequests}
+                  paymentAllocations={paymentAllocations}
+                  selectedMonth={selectedMonth}
+                  appSettings={appSettings}
+                  initialSubTab={peopleSubTab}
+                  initialSharePersonId={selectedSharePersonId}
+                  onSubTabChange={(sub) => {
+                    setPeopleSubTab(sub);
+                    try {
+                      sessionStorage.setItem('splitbills_active_tab', sub === 'share' ? 'share' : 'people');
+                    } catch {}
+                  }}
+                  onNavigateSettings={() => setActiveTab('settings')}
                   onSavePerson={handleSavePerson}
                   onDeletePerson={handleDeletePerson}
                   onSendInvite={handleSendInvite}
@@ -952,22 +982,6 @@ export default function App() {
                   onSaveBillRecord={handleSaveBillRecord}
                   onImportBillAtomic={handleImportBillAtomic}
                   adminToken={adminToken}
-                />
-              )}
-
-              {activeTab === 'share' && (
-                <MyShareView
-                  cards={cards}
-                  people={people}
-                  transactions={transactions}
-                  uploadedBills={uploadedBills}
-                  paymentRequests={paymentRequests}
-                  paymentAllocations={paymentAllocations}
-                  selectedMonth={selectedMonth}
-                  appSettings={appSettings}
-                  initialPersonId={selectedSharePersonId}
-                  onDirectMarkPaid={handleDirectMarkPaid}
-                  onNavigateSettings={() => setActiveTab('settings')}
                 />
               )}
 

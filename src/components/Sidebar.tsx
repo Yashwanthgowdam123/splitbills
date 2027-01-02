@@ -4,7 +4,6 @@ import {
   CreditCard,
   Users,
   FileSpreadsheet,
-  Share2,
   LayoutDashboard,
   Settings,
   CalendarRange,
@@ -75,7 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'people' as ActiveTab,
-      label: 'People',
+      label: 'People & QR',
       icon: Users,
       badge: peopleCount > 0 ? peopleCount : null,
       alertStyle: false,
@@ -85,13 +84,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Bill Sorting',
       icon: FileSpreadsheet,
       badge: transactionsCount > 0 ? transactionsCount : null,
-      alertStyle: false,
-    },
-    {
-      id: 'share' as ActiveTab,
-      label: 'My Share & QR',
-      icon: Share2,
-      badge: null as number | null,
       alertStyle: false,
     },
     {

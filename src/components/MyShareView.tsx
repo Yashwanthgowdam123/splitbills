@@ -46,6 +46,7 @@ interface MyShareViewProps {
     targetStatus: 'paid' | 'pending';
   }) => Promise<void>;
   onNavigateSettings?: () => void;
+  embedded?: boolean;
 }
 
 export const MyShareView: React.FC<MyShareViewProps> = ({
@@ -60,6 +61,7 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
   initialPersonId,
   onDirectMarkPaid,
   onNavigateSettings,
+  embedded = false,
 }) => {
   const [selectedPersonId, setSelectedPersonId] = useState<string>(
     initialPersonId || people[0]?.id || ''
@@ -178,11 +180,11 @@ export const MyShareView: React.FC<MyShareViewProps> = ({
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-5 sm:space-y-8">
+    <div className={embedded ? 'space-y-5' : 'p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-5 sm:space-y-8'}>
       {/* Top Section: Header & Person Selector */}
-      <div className="bg-white rounded-xl border border-[var(--sb-border)] p-4 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
+      <div className="bg-white rounded-xl border border-[var(--sb-border)] p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
         <div>
-          <h2 className="ds-page-title">
+          <h2 className={embedded ? 'text-[18px] font-semibold text-[var(--sb-text-primary)] tracking-tight' : 'ds-page-title'}>
             My Share · {activeMonthFilter ? formatBillingMonth(activeMonthFilter) : 'All Months'}
           </h2>
           <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-1">

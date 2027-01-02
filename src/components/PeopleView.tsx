@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   Plus,
   Edit2,
@@ -17,10 +18,20 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  QrCode,
 } from 'lucide-react';
-import { Person, Transaction } from '../types';
+import {
+  AppSettings,
+  CreditCard,
+  PaymentAllocation,
+  PaymentRequest,
+  Person,
+  Transaction,
+  UploadedBill,
+} from '../types';
 import { formatCurrency } from '../services/pdfGenerator';
 import { CountryPhoneInput } from './CountryPhoneInput';
+import { MyShareView } from './MyShareView';
 import {
   DEFAULT_DIAL_CODE,
   formatFullPhone,
@@ -31,6 +42,16 @@ import {
 interface PeopleViewProps {
   people: Person[];
   transactions: Transaction[];
+  cards?: CreditCard[];
+  uploadedBills?: UploadedBill[];
+  paymentRequests?: PaymentRequest[];
+  paymentAllocations?: PaymentAllocation[];
+  selectedMonth?: string;
+  appSettings?: AppSettings;
+  initialSubTab?: 'directory' | 'share';
+  initialSharePersonId?: string;
+  onSubTabChange?: (tab: 'directory' | 'share') => void;
+  onNavigateSettings?: () => void;
   onSavePerson: (person: Omit<Person, 'id' | 'created_at'> & { id?: string }) => Promise<void>;
   onDeletePerson: (id: string) => Promise<void>;
   onSendInvite: (person: Person) => Promise<{
@@ -41,6 +62,8 @@ interface PeopleViewProps {
   }>;
   onDirectMarkPaid: (params: {
     personId: string;
+    cardId?: string;
+    statementMonth?: string;
     targetStatus: 'paid' | 'pending';
   }) => Promise<void>;
 }
@@ -48,14 +71,44 @@ interface PeopleViewProps {
 export const PeopleView: React.FC<PeopleViewProps> = ({
   people,
   transactions,
+  cards = [],
+  uploadedBills = [],
+  paymentRequests = [],
+  paymentAllocations = [],
+  selectedMonth = 'all',
+  appSettings,
+  initialSubTab = 'directory',
+  initialSharePersonId,
+  onSubTabChange,
+  onNavigateSettings,
   onSavePerson,
   onDeletePerson,
   onSendInvite,
   onDirectMarkPaid,
 }) => {
+  const [subTab, setSubTabState] = useState<'directory' | 'share'>(initialSubTab);
+  const [sharePersonId, setSharePersonId] = useState<string | undefined>(initialSharePersonId);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSubTabState(initialSubTab);
+  }, [initialSubTab]);
+
+  useEffect(() => {
+    if (initialSharePersonId) setSharePersonId(initialSharePersonId);
+  }, [initialSharePersonId]);
+
+  const setSubTab = (next: 'directory' | 'share') => {
+    setSubTabState(next);
+    if (onSubTabChange) onSubTabChange(next);
+  };
+
+  const openPersonShare = (personId: string) => {
+    setSharePersonId(personId);
+    setSubTab('share');
+  };
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -250,23 +303,104 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
-      {/* Top Banner & Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Top Banner, Unified Sub-Tabs & Action */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="ds-page-title">People & Email Access</h2>
+          <h2 className="ds-page-title">People &amp; Shares</h2>
           <p className="text-[12px] font-normal text-[var(--sb-text-secondary)] mt-1">
-            Add people with email IDs to send token-based portal links, temporary login codes, and track pending vs paid shares.
+            Manage members, email portal access, pending vs paid shares, UPI QR payment requests, and PDF statements in one place.
           </p>
         </div>
-        <button
-          onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-[14px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] transition-colors shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Person</span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {appSettings && (
+            <div className="inline-flex items-center gap-1 bg-[var(--sb-sidebar)] border border-[var(--sb-border)] rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setSubTab('directory')}
+                className={`relative px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors flex items-center gap-1.5 ${
+                  subTab === 'directory'
+                    ? 'text-[var(--sb-text-primary)]'
+                    : 'text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)]'
+                }`}
+              >
+                {subTab === 'directory' && (
+                  <motion.span
+                    layoutId="peopleSubTabPill"
+                    className="absolute inset-0 bg-white rounded-lg shadow-xs border border-[var(--sb-border)]/80"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  />
+                )}
+                <Users className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">Directory</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubTab('share')}
+                className={`relative px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors flex items-center gap-1.5 ${
+                  subTab === 'share'
+                    ? 'text-[var(--sb-text-primary)]'
+                    : 'text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)]'
+                }`}
+              >
+                {subTab === 'share' && (
+                  <motion.span
+                    layoutId="peopleSubTabPill"
+                    className="absolute inset-0 bg-white rounded-lg shadow-xs border border-[var(--sb-border)]/80"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  />
+                )}
+                <QrCode className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">Share, QR &amp; PDF</span>
+              </button>
+            </div>
+          )}
+
+          {subTab === 'directory' && (
+            <button
+              onClick={openAddModal}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-[13.5px] font-medium text-white bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] transition-colors shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Person</span>
+            </button>
+          )}
+        </div>
       </div>
 
+      <AnimatePresence mode="wait">
+        {subTab === 'share' && appSettings ? (
+          <motion.div
+            key="share"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <MyShareView
+              embedded
+              cards={cards}
+              people={people}
+              transactions={transactions}
+              uploadedBills={uploadedBills}
+              paymentRequests={paymentRequests}
+              paymentAllocations={paymentAllocations}
+              selectedMonth={selectedMonth}
+              appSettings={appSettings}
+              initialPersonId={sharePersonId}
+              onDirectMarkPaid={onDirectMarkPaid}
+              onNavigateSettings={onNavigateSettings}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="directory"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          >
       {/* People Table */}
       <div className="bg-white rounded-xl border border-[var(--sb-border)] overflow-hidden shadow-xs">
         {people.length === 0 ? (
@@ -445,6 +579,18 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                             </button>
                           )}
 
+                          {appSettings && (
+                            <button
+                              type="button"
+                              onClick={() => openPersonShare(person.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-[var(--sb-accent)] bg-[var(--sb-selected)] hover:opacity-90 border border-[var(--sb-selected-border)] rounded-md transition-all whitespace-nowrap"
+                              title={`Open UPI QR & PDF statement for ${person.name}`}
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>QR</span>
+                            </button>
+                          )}
+
                           <button
                             onClick={() => openEditModal(person)}
                             className="p-1.5 text-[var(--sb-text-secondary)] hover:text-[var(--sb-text-primary)] hover:bg-[var(--sb-sidebar)] rounded-md transition-colors"
@@ -469,6 +615,9 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
           </div>
         )}
       </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Invite Result Modal */}
       {inviteModal && (
